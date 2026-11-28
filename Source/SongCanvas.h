@@ -123,7 +123,7 @@ public:
    void UserUpdatedCanvasTimeline(float newLoopMin, float newLoopMax) override;
    void OnReset();
    int GetMeasureCount() const { return mMeasureCount; }
-   bool IsLayerActive(int layerId) const { return seqLayers[layerId].enabled; }
+   bool IsLayerActive(int layerId) const { return layerId >= 0 && layerId < static_cast<int>(seqLayers.size()) && seqLayers[layerId].enabled; }
    bool IsCanvasElementActive(SongCanvasNote* element) const;
    void CanvasElementClicked(CanvasElement* element) override;
    float GetCanvasLengthInMeasures() const { return mCanvas->GetLength(); }
@@ -474,7 +474,6 @@ private:
    SongCanvasMixer* mMixerControlsSelected{ nullptr };
    void UpdateSongCanvasMixerYSpacing();
    void ScheduleMixerDisposal(SongCanvasMixer* mixer);
-   void ScheduleRackDisposal(SongCanvasRackElement* rack);
    float const kMixerPreferredWidth{ 54 };
    float const kMixerControlsHeight{ 44 };
    float const kMixerControlsWidth{ 120 };
@@ -503,7 +502,6 @@ private:
 
    //Need to destroy a multithreaded object, dump it here!
    std::vector<SongCanvasMixer*> mMixerDisposalQueue{};
-   std::vector<SongCanvasRackElement*> mRackDisposalQueue{}; //
 
    //Expert variables (Unused)
    bool expertPanelEnabled{ false };

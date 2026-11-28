@@ -46,7 +46,7 @@ private:
    std::string mNameCache;
    float mCachedNameSize;
    SongCanvas* mSongCanvas;
-   SongCanvasRackElement* mRackPart;
+   SongCanvasRackElement* mRackPart{ nullptr };
    int mIndex{ 0 };
    int mRackParentID;
    bool mAllowResizing{ true };

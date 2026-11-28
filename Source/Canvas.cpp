@@ -679,8 +679,10 @@ void Canvas::KeyPressed(int key, bool isRepeat)
          for (auto* element : mElements)
          {
             if (element->GetHighlighted())
-               element->mCol += direction;
+               element->mCol = ofClamp(element->mCol + direction, 0, mNumCols - 1);
          }
+         if (mListener)
+            mListener->CanvasUpdated(this);
       }
       if (key == OF_KEY_UP || key == OF_KEY_DOWN)
       {
@@ -692,8 +694,10 @@ void Canvas::KeyPressed(int key, bool isRepeat)
          for (auto* element : mElements)
          {
             if (element->GetHighlighted())
-               element->mRow += direction;
+               element->mRow = ofClamp(element->mRow + direction, 0, mNumRows - 1);
          }
+         if (mListener)
+            mListener->CanvasUpdated(this);
       }
    }
 }

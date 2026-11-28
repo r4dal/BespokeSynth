@@ -644,7 +644,8 @@ void SongCanvasRackPulser::OnExit(SongCanvasNote* element, double time)
 
 void SongCanvasRackPulser::OnTimeEvent(double time)
 {
-   if (mOnePulseMode)
+   std::lock_guard<std::recursive_mutex> lock(mSongCanvas->GetAudioStateMutex());
+   if (mOnePulseMode || IsDeleted())
       return;
    if (IsEnabled() && mSongCanvas->IsEnabled() && mSongCanvas->IsRackActive(this))
    {

@@ -38,6 +38,9 @@ SongCanvasRackSampler::~SongCanvasRackSampler()
 
 void SongCanvasRackSampler::KillAudio()
 {
+   std::unique_lock<std::recursive_mutex> lock;
+   if (mSongCanvas)
+      lock = std::unique_lock<std::recursive_mutex>(mSongCanvas->GetAudioStateMutex());
    ClearStreams();
    if (mSample)
    {
@@ -243,6 +246,9 @@ void SongCanvasRackSampler::SetSample(Sample* sample)
 
 int SongCanvasRackSampler::PlaySample(int notePitch)
 {
+   std::unique_lock<std::recursive_mutex> lock;
+   if (mSongCanvas)
+      lock = std::unique_lock<std::recursive_mutex>(mSongCanvas->GetAudioStateMutex());
    NoteMessage note(NextBufferTime(mSongCanvas), notePitch, 127);
    return mPolyMgr.Start(note.time, note.pitch, note.velocity / 127.0f, note.voiceIdx, note.modulation);
 }

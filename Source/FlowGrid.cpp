@@ -50,10 +50,6 @@ FlowGrid::FlowGrid(int x, int y, int w, int rowHeight, int startNumRows, IDrawab
 }
 FlowGrid::~FlowGrid()
 {
-   for (auto el : mElementList)
-   {
-      DeleteFlowElement(el);
-   }
 }
 void FlowGrid::CreateUIControls()
 {
@@ -762,22 +758,32 @@ void FlowGrid::RecalculateFlowGrid()
       UpdateRow(i, true);
    }
 }
-void FlowGrid::ScheduleDeletion(FlowGridElement* element)
-{
-   DeregisterElement(element);
-   mDisposalQueue.push_back(element); //Schedule for annihilation.
-}
-void FlowGrid::DeleteFlowElement(FlowGridElement* element)
+void FlowGrid::RemoveFlowElement(FlowGridElement* element)
 {
    if (!element->IsDeleted())
-   {
       DeregisterElement(element);
-   }
-   delete element;
 }
 void FlowGrid::DeregisterElement(FlowGridElement* element)
 {
    element->MarkAsDeleted();
+
+   //Forget about it, so that clicks and mouse movement don't reach it anymore.
+   if (mSelectedElement == element)
+   {
+      mListener->onFlowGridSelectionCleared(element);
+      mSelectedElement = nullptr;
+      mPressed = false;
+      mDragging = false;
+   }
+   if (mHoveredElement == element)
+      mHoveredElement = nullptr;
+   if (mDraggedElement == element)
+      mDraggedElement = nullptr;
+   if (mLastHoveredElement == element)
+      mLastHoveredElement = nullptr;
+   if (mLastSelectedElement == element)
+      mLastSelectedElement = nullptr;
+
    bool erased = false;
    for (auto& r : mRows)
    {
@@ -798,19 +804,6 @@ void FlowGrid::DeregisterElement(FlowGridElement* element)
    RecalculateFlowGrid();
    CheckCleanupRows();
 }
-int FlowGrid::DisposeScheduled()
-{
-   int cleans = 0;
-   while (!mDisposalQueue.empty())
-   {
-      const auto d = mDisposalQueue[mDisposalQueue.size() - 1];
-      delete d;
-      mDisposalQueue.pop_back();
-      cleans++;
-   }
-   return cleans;
-}
-
 void FlowGrid::ReturnName(FlowNameAssigment* nAssign)
 {
    for (auto rec : mFlowNameRecords)
