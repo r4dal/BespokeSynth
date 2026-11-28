@@ -64,7 +64,7 @@ public:
    void SetRackEnabled(bool enabled) override;
 
    void FloatSliderUpdated(FloatSlider* slider, float oldVal, double time) override { mMemVolume = slider->GetValue(); };
-   void IntSliderUpdated(IntSlider* slider, int oldVal, double time) override {};
+   void IntSliderUpdated(IntSlider* slider, int oldVal, double time) override{};
 
    DrawAudioBufferSettings mDrawAudioBufferSettings;
 

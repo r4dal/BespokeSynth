@@ -61,7 +61,7 @@ jobs:
       matrix:
         include:
           - name: macOS-x64
-            runner: macos-14
+            runner: macos-15
             platform: macos
             artifact_name: INSTALLER_MAC_NIGHTLY
           - name: windows-x64
