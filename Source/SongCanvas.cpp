@@ -1639,7 +1639,7 @@ void SongCanvas::OnTransportAdvanced(float amount)
       {
          mTime += amount;
       }
-      lookAheadTime = std::fmod(mTime - mCanvas->mLoopStart + amount * 2, mCanvas->mLoopEnd) + mCanvas->mLoopStart;
+      lookAheadTime = mTime + amount * 2; //Local loop mode wraps this below.
    }
 
    if (mLastTime > mTime || mTime == 0)
@@ -1689,9 +1689,14 @@ void SongCanvas::OnTransportAdvanced(float amount)
             TheSynth->SetAudioPaused(true);
       }
       //The loop region is relative to the start of the canvas.
+      const double playheadMeasure = mTime - mMeasureStart;
       double lookAheadMeasure = lookAheadTime - mMeasureStart;
-      if (lookAheadMeasure < mCanvas->GetLength())
-         lookAheadMeasure = mCanvas->mLoopStart + fmod(lookAheadMeasure - mCanvas->mLoopStart, mCanvas->mLoopEnd - mCanvas->mLoopStart);
+      const double loopLength = mCanvas->mLoopEnd - mCanvas->mLoopStart;
+      const bool looping = timelineLoopActive || mOnEndMeasure == EnumOnEndMeasure::enumOEMLoop;
+      //Only look ahead around the loop when the playhead is about to reach its end.
+      //Anywhere else, including outside the loop, clips follow where the playhead really is.
+      if (looping && loopLength > 0 && playheadMeasure < mCanvas->mLoopEnd && lookAheadMeasure >= mCanvas->mLoopEnd)
+         lookAheadMeasure = mCanvas->mLoopStart + fmod(lookAheadMeasure - mCanvas->mLoopStart, loopLength);
       lookAheadTime = lookAheadMeasure + mMeasureStart;
       mCanvasRelativeTime = lookAheadMeasure / mMeasureCount;
    }
@@ -1749,24 +1754,24 @@ void SongCanvas::OnTransportAdvanced(float amount)
                }
             }
          }
+      }
 
-         //Now cull the unused ones.
-         for (int i = 0; i < mActiveElements.size(); ++i)
+      //Now cull the unused ones.
+      for (int i = 0; i < mActiveElements.size(); ++i)
+      {
+         if (mActiveElements[i]->GetStart() > mCanvasRelativeTime || mActiveElements[i]->GetEnd() < mCanvasRelativeTime)
          {
-            if (mActiveElements[i]->GetStart() > mCanvasRelativeTime || mActiveElements[i]->GetEnd() < mCanvasRelativeTime)
+            bool overlapSustain = mActiveElements[i]->GetRackElement()->NoteOverlapSustain();
+            bool canExit = true;
+            if (overlapSustain)
+               canExit = !CheckNoteOverlap(mActiveElements[i], mCanvasRelativeTime); //If overlapping, we still dispose, but we skip the exit call.
+            if (canExit)
             {
-               bool overlapSustain = mActiveElements[i]->GetRackElement()->NoteOverlapSustain();
-               bool canExit = true;
-               if (overlapSustain)
-                  canExit = !CheckNoteOverlap(mActiveElements[i], mCanvasRelativeTime); //If overlapping, we still dispose, but we skip the exit call.
-               if (canExit)
-               {
-                  double evTime = GetEventTime(lookAheadTime, mCanvasRelativeTime, mActiveElements[i]->GetEnd());
-                  mActiveElements[i]->GetRackElement()->OnExit(mActiveElements[i], evTime);
-               }
-               mActiveElements.erase(mActiveElements.begin() + i);
-               i--;
+               double evTime = GetEventTime(lookAheadTime, mCanvasRelativeTime, mActiveElements[i]->GetEnd());
+               mActiveElements[i]->GetRackElement()->OnExit(mActiveElements[i], evTime);
             }
+            mActiveElements.erase(mActiveElements.begin() + i);
+            i--;
          }
       }
    }
@@ -1796,43 +1801,16 @@ double SongCanvas::GetEventTime(double lookAheadTime, double lookAheadPos, doubl
 
 bool SongCanvas::CheckNoteOverlap(SongCanvasNote* note, double relativeCanvasTime) const
 {
-   //Returns true if it finds a note that either overlaps with ours or is of the same rack.
-   //Otherwise false.
-
-   //First let's identify the rack in question.
+   //True if another playing clip of the same rack is under the playhead, such as an adjacent or overlapping one.
    auto rack = note->GetRackElement();
 
-   //Now let's see if there's anything in that spot that overlaps with us / bridges to us.
-   auto notes = GetNotesAtTime(relativeCanvasTime);
-
-   if (notes.empty())
-      return false;
-   //Let's prep our times
-   float noteStartTime = note->GetStart();
-   float noteEndTime = note->GetEnd();
-
-   //Anything that shares our rack?
-   for (const auto& n : notes)
+   for (const auto& n : GetNotesAtTime(relativeCanvasTime))
    {
-      //Not us
-      if (n == note)
+      if (n == note || n->GetRackElement() != rack || !IsLayerActive(n->mRow))
          continue;
 
-      if (n->GetRackElement() == rack)
-      {
-         //Let's check the first condition, direct overlap
-         float otherStartTime = n->GetStart();
-         float otherEndTime = n->GetEnd();
-
-         if (noteStartTime >= otherStartTime && noteStartTime <= otherEndTime)
-            return true; //Left hand overlap
-         if (noteEndTime >= otherStartTime && noteEndTime <= otherEndTime)
-            return true; //right hand overlap
-
-         //No overlap? Let's check if its within our relativeCanvasTime
-         if (relativeCanvasTime >= otherStartTime && relativeCanvasTime <= otherEndTime)
-            return true;
-      }
+      if (relativeCanvasTime >= n->GetStart() && relativeCanvasTime <= n->GetEnd())
+         return true;
    }
 
    return false;
