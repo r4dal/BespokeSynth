@@ -4,13 +4,13 @@ on:
   # Pushes to work branches only build and check formatting, they never release.
   push:
     branches-ignore:
-      - songcanvas-main
+      - main
     tags-ignore:
       - '**'
   pull_request:
     types: [closed]
     branches:
-      - songcanvas-main
+      - main
   workflow_dispatch:
 
 permissions:
