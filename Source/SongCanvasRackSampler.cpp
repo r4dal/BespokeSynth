@@ -69,7 +69,7 @@ void SongCanvasRackSampler::OnExit(SongCanvasNote* element, double time)
 
 void SongCanvasRackSampler::ApplyClipLength(SongCanvasNoteSampler* element)
 {
-   if (!mSample || mSample->LengthInSamples() <= 0)
+   if (!element || !mSample || mSample->LengthInSamples() <= 0)
       return;
 
    const double fileLength = mSample->LengthInSeconds();
@@ -1267,6 +1267,12 @@ void SongCanvasNoteSampler::LoadState(FileStreamIn& in)
    {
       in >> mTrimStart;
       in >> mDuration;
+   }
+   else
+   {
+      //Older patches only stored the pitch: use the whole sample.
+      mTrimStart = 0;
+      mDuration = -1;
    }
 }
 CanvasElement* SongCanvasNoteSampler::CreateDuplicate() const

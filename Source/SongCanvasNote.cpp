@@ -8,7 +8,6 @@ SongCanvasNote::SongCanvasNote(Canvas* canvas, int col, int row, float offset, f
 {
    mLength *= 4;
    mSongCanvas = static_cast<SongCanvas*>(canvas->GetListener());
-   mSongCanvas->SetupCanvasElement(this);
 }
 SongCanvasNote::SongCanvasNote(Canvas* canvas)
 : CanvasElement(canvas, 0, 0, 0, 4)
@@ -29,15 +28,15 @@ void SongCanvasNote::SetupBase(SongCanvasRackElement* templateElement)
 //Factory!
 CanvasElement* SongCanvasNote::Create(Canvas* canvas, int col, int row, int args)
 {
-   switch (args)
-   {
-      case 0:
-         return new SongCanvasNote(canvas, col, row, 0, 1);
-      case 1:
-         return new SongCanvasNoteSampler(canvas, col, row, 0, 1);
-      default:;
-         return new SongCanvasNote(canvas, col, row, 0, 1);
-   }
+   SongCanvasNote* element;
+   if (args == 1)
+      element = new SongCanvasNoteSampler(canvas, col, row, 0, 1);
+   else
+      element = new SongCanvasNote(canvas, col, row, 0, 1);
+
+   //Set up once fully constructed: racks rely on the derived note type.
+   element->mSongCanvas->SetupCanvasElement(element);
+   return element;
 }
 
 //Default duplicator, override for new effects.
