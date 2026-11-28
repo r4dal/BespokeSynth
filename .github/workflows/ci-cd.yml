@@ -13,6 +13,11 @@ on:
       - main
   workflow_dispatch:
 
+# A newer push to a branch cancels the build of its previous commit. Release runs are never cancelled midway.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 permissions:
   contents: write
 
