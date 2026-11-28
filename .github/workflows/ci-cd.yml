@@ -359,7 +359,10 @@ jobs:
           shopt -s nullglob
           for f in releases/*.zip releases/*.dmg releases/*.gz; do
             ext="${f##*.}"
-            base="${f%.*}"
+            if [[ "$f" == *.tar.gz ]]; then
+              ext="tar.gz"
+            fi
+            base="${f%.$ext}"
             mv -- "$f" "${base}_${short_hash}_$(date +%F).${ext}"
           done
 
