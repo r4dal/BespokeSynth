@@ -86,6 +86,17 @@ void SongCanvasRackSampler::ApplyClipLength(SongCanvasNoteSampler* element)
       element->SetEnd(element->GetStart() + element->mDuration / secondsPerCanvas);
 }
 
+void SongCanvasRackSampler::SetClipPitch(SongCanvasNoteSampler* element, int pitch)
+{
+   std::lock_guard<std::recursive_mutex> lock(mSongCanvas->GetAudioStateMutex());
+   const double oldRate = element->GetPlaybackRate();
+   element->mPitch = pitch;
+   if (element->mDuration >= 0)
+      element->mDuration *= oldRate / element->GetPlaybackRate();
+   ApplyClipLength(element);
+   mSongCanvas->MarkCanvasDirty();
+}
+
 float SongCanvasRackSampler::ConstrainNoteResize(SongCanvasNote* element, float input, bool isStartEdge)
 {
    auto* clip = dynamic_cast<SongCanvasNoteSampler*>(element);
@@ -851,6 +862,15 @@ void SongCanvasRackSampler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
       if (clip->mDuration >= 0)
          drawSettings.end = MIN(drawSettings.end, (float)((clip->mTrimStart + clip->mDuration * clip->GetPlaybackRate()) * mSample->GetOriginalSampleRate()));
       DrawAudioBuffer(rect.width, rect.height - 9, mSample->Data(), drawSettings);
+
+      if (clip->mPitch != 48 && rect.width > 30)
+      {
+         ofPushStyle();
+         ofSetColor(ofColor::white);
+         const int semitones = clip->mPitch - 48;
+         DrawTextRightJustify((semitones > 0 ? "+" : "") + ofToString(semitones), rect.width - 2, rect.height - 11, 8);
+         ofPopStyle();
+      }
       auto ds = element->GetDragState();
 
       if (ds != CanvasElementDragOperation::kNotDragged)

@@ -254,6 +254,19 @@ bool Canvas::IsRowVisible(int row) const
 
 void Canvas::OnClicked(float x, float y, bool right)
 {
+   if (right && mListener)
+   {
+      for (int i = (int)mElements.size() - 1; i >= 0; --i)
+      {
+         if (IsOnElement(mElements[i], x, y))
+         {
+            if (mListener->CanvasElementRightClicked(mElements[i], x, y))
+               return;
+            break;
+         }
+      }
+   }
+
    mClick = true;
    mHasDuplicatedThisDrag = false;
 

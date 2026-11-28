@@ -172,6 +172,11 @@ void SongCanvas::CreateUIControls()
    mLayerDropdownOptions = new DropdownList(this, "", -100, -100, (int*)&mLayerDropDownOptions);
    mLayerDropdownOptions->SetCableTargetable(false);
 
+   mClipPitchDropdown = new DropdownList(this, "clip pitch", -100, -100, &mClipPitchSelection);
+   for (int semitones = 12; semitones >= -12; --semitones)
+      mClipPitchDropdown->AddLabel("pitch " + std::string(semitones > 0 ? "+" : "") + ofToString(semitones), 48 + semitones);
+   mClipPitchDropdown->SetCableTargetable(false);
+
    int headerYOffset = 8;
    int mHeaderOffset = 4;
    mPlayPauseButton = new ClickButton{ this, "play/pause", mHeaderOffset, headerYOffset, ButtonDisplayStyle::kPlay };
@@ -1178,6 +1183,15 @@ void SongCanvas::FloatSliderUpdated(FloatSlider* slider, float oldVal, double ti
 
 void SongCanvas::DropdownUpdated(DropdownList* list, int oldVal, double time)
 {
+   if (list == mClipPitchDropdown)
+   {
+      auto* clip = dynamic_cast<SongCanvasNoteSampler*>(mClipPitchTarget);
+      if (clip == nullptr)
+         return;
+      if (auto* sampler = dynamic_cast<SongCanvasRackSampler*>(clip->GetRackElement()))
+         sampler->SetClipPitch(clip, mClipPitchSelection);
+      return;
+   }
    if (list == mRackAddNewDropdown)
    {
       std::string newPartName = "Part " + std::to_string(mPartNameCount);
@@ -1429,6 +1443,8 @@ void SongCanvas::ElementRemoved(CanvasElement* element)
 {
    std::lock_guard lock(mAudioStateMutex);
    SongCanvasNote* sElement = dynamic_cast<SongCanvasNote*>(element);
+   if (mClipPitchTarget == sElement)
+      mClipPitchTarget = nullptr;
    mAudioNotes.erase(std::remove(mAudioNotes.begin(), mAudioNotes.end(), sElement), mAudioNotes.end());
    for (auto& chunk : mCanvasChunkList)
       chunk.erase(std::remove(chunk.begin(), chunk.end(), sElement), chunk.end());
@@ -1457,6 +1473,21 @@ void SongCanvas::CanvasElementClicked(CanvasElement* element)
    }
    mLastClickedNoteTime = ofGetGlobalTimeSeconds();
    mLastClickedNote = note;
+}
+
+bool SongCanvas::CanvasElementRightClicked(CanvasElement* element, float x, float y)
+{
+   auto* clip = dynamic_cast<SongCanvasNoteSampler*>(element);
+   if (clip == nullptr)
+      return false;
+
+   mClipPitchTarget = clip;
+   mClipPitchSelection = clip->mPitch;
+   auto p = mCanvas->GetPosition(true);
+   mClipPitchDropdown->SetPosition(p.x + x, p.y + y);
+   mClipPitchDropdown->OnClicked(1, 1, false);
+   mClipPitchDropdown->SetPosition(-2000, -2000);
+   return true;
 }
 
 //Gets all the canvas elements which have said rack as a parent.

@@ -26,6 +26,8 @@ public:
    void OnExit(SongCanvasNote* element, double time) override;
    void LoadFileSample();
    void ApplyClipLength(SongCanvasNoteSampler* element); //Sizes a clip from its duration at the current tempo.
+   //Repitches a clip like a record: it covers the same audio, so its length changes with the speed.
+   void SetClipPitch(SongCanvasNoteSampler* element, int pitch);
    float GetPreferredWidth() const override;
    void ButtonClicked(ClickButton* button, double time) override;
    bool MouseMoved(float x, float y) override;
