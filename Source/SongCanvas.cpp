@@ -2353,7 +2353,7 @@ void SongCanvas::DeleteRackElement(SongCanvasRackElement* element)
    if (auto* audioElement = dynamic_cast<SongCanvasAudioRackElement*>(element))
    {
       if (auto* sampler = dynamic_cast<SongCanvasRackSampler*>(audioElement))
-         sampler->KillAudio();
+         sampler->ReleaseSample();
       RemoveFromVector(audioElement, mAudioRacks);
       mScheduleMixerSort = true; //Its mixer may be unused now.
    }
@@ -2666,10 +2666,16 @@ void SongCanvas::SampleDropped(int x, int y, Sample* sample)
 
 void SongCanvas::FilesDropped(std::vector<std::string> files, int x, int y)
 {
+   if (files.empty())
+      return;
+   Sample* sample = SongCanvasRackSampler::ReadSampleFile(files[0]);
+   if (sample == nullptr) //Not audio: don't leave an empty sampler behind.
+      return;
+
    std::string newPartName = "Part " + std::to_string(mPartNameCount);
    SongCanvasRackSampler* newSampler = new SongCanvasRackSampler(newPartName, this);
    AddNewRackPart(newSampler);
-   newSampler->FilesDropped(files, x, y);
+   newSampler->SetSample(sample);
    IncrementInternalRackId();
    mPartNameCount++;
 }

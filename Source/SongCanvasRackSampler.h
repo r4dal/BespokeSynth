@@ -26,6 +26,8 @@ public:
    void OnEnter(SongCanvasNote* element, double time) override;
    void OnExit(SongCanvasNote* element, double time) override;
    void LoadFileSample();
+   static Sample* ReadSampleFile(const std::string& path); //Null if the file can't be played.
+   void ReleaseSample(); //Frees the sample of a removed rack element.
    void ApplyClipLength(SongCanvasNoteSampler* element); //Sizes a clip from its duration at the current tempo.
    //Repitches a clip like a record: it covers the same audio, so its length changes with the speed.
    void SetClipPitch(SongCanvasNoteSampler* element, int pitch);

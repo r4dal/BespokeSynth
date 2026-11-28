@@ -140,11 +140,26 @@ void SongCanvasRackSampler::LoadFileSample()
    {
       auto file = chooser.getResult();
 
-      Sample* sample = new Sample();
-      if (file.existsAsFile())
-         sample->Read(file.getFullPathName().toStdString().c_str());
-      SetSample(sample);
+      if (auto* sample = ReadSampleFile(file.getFullPathName().toStdString()))
+         SetSample(sample);
    }
+}
+
+Sample* SongCanvasRackSampler::ReadSampleFile(const std::string& path)
+{
+   auto sample = std::make_unique<Sample>();
+   if (!sample->Read(path.c_str()) || sample->LengthInSamples() <= 0)
+      return nullptr;
+   return sample.release();
+}
+
+void SongCanvasRackSampler::ReleaseSample()
+{
+   std::lock_guard<std::recursive_mutex> lock(mSongCanvas->GetAudioStateMutex());
+   ClearStreams();
+   delete mSample;
+   mSample = nullptr;
+   mSampleButton.mSample = nullptr;
 }
 
 
@@ -169,6 +184,9 @@ bool SongCanvasRackSampler::MouseMoved(float x, float y)
 }
 void SongCanvasRackSampler::SetSample(Sample* sample)
 {
+   if (sample == nullptr)
+      return;
+
    std::unique_lock<std::recursive_mutex> lock;
    if (mSongCanvas)
       lock = std::unique_lock<std::recursive_mutex>(mSongCanvas->GetAudioStateMutex());
@@ -758,11 +776,10 @@ bool SongCanvasRackSampler::TestIntercepts(float x, float y, bool right)
 
 void SongCanvasRackSampler::FilesDropped(std::vector<std::string> files, int x, int y)
 {
-   Sample* s = new Sample();
-   s->LockDataMutex(true);
-   s->Read(files[0].c_str());
-   s->LockDataMutex(false);
-   SetSample(s);
+   if (files.empty())
+      return;
+   if (auto* sample = ReadSampleFile(files[0]))
+      SetSample(sample);
 }
 void SongCanvasRackSampler::SampleDropped(int x, int y, Sample* sample)
 {
