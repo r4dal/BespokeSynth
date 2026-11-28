@@ -2016,8 +2016,14 @@ void SongCanvas::LoadState(FileStreamIn& in, int rev)
       mCanvas->LoadState(in);
    }
 
+   //Repair clips that earlier builds allowed to leave the layers or to get a negative length.
+   const float minClipColumns = mCanvas->GetNumCols() / mCanvas->GetLength() / 64;
    for (auto* element : mCanvas->GetElements())
+   {
       element->mRow = CLAMP(element->mRow, 0, static_cast<int>(seqLayers.size()) - 1);
+      if (element->mLength <= 0)
+         element->mLength = minClipColumns;
+   }
 
    CanvasUpdated(mCanvas);
    //More misc stuff.

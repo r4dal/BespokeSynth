@@ -250,6 +250,14 @@ void SongCanvasRackElement::DrawModule()
    ofPopStyle();
 }
 
+float SongCanvasRackElement::ConstrainNoteResize(SongCanvasNote* element, float input, bool isStartEdge)
+{
+   const float minLength = 1.0f / 64 / mSongCanvas->GetCanvasLengthInMeasures();
+   if (isStartEdge)
+      return MIN(input, element->GetEnd() - minLength);
+   return MAX(input, element->GetStart() + minLength);
+}
+
 ///////////////////
 ///AUDIO GENERIC///
 ///////////////////

@@ -91,7 +91,7 @@ float SongCanvasRackSampler::ConstrainNoteResize(SongCanvasNote* element, float 
    auto* clip = dynamic_cast<SongCanvasNoteSampler*>(element);
    const double secondsPerCanvas = mSongCanvas->GetCanvasLengthInMeasures() * TheTransport->MsPerBar() / 1000;
    if (!clip || !mSample || mSample->LengthInSamples() <= 0 || secondsPerCanvas <= 0)
-      return input;
+      return SongCanvasRackElement::ConstrainNoteResize(element, input, isStartEdge);
 
    const double kMinClipSeconds = .01;
    const double rate = clip->GetPlaybackRate();

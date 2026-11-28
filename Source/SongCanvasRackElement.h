@@ -62,7 +62,7 @@ public:
    virtual void SetupCanvasPart(SongCanvasNote* element){};
    virtual void DeletedCanvasPart(SongCanvasNote* element){};
    virtual float GetNotePosQuantizationOverride(SongCanvasNote* element, float input, int context) { return -1; }
-   virtual float ConstrainNoteResize(SongCanvasNote* element, float input, bool isStartEdge) { return input; }
+   virtual float ConstrainNoteResize(SongCanvasNote* element, float input, bool isStartEdge); //Keeps clips from getting shorter than a 64th.
 
 
    std::string* GetName() { return mElementName; }
