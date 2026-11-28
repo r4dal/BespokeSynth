@@ -456,8 +456,9 @@ void FloatSlider::SetValueForMouse(float x, float y, bool drag)
       fineTuneFactor /= mShowDigits != -1 ? 100 : 10;
 
    //vertical drag adjusts the modulation range when adjusting a modulator, so don't use it for precision
-   float dy = isAdjustingModulator ? 0 : y - mClickStartPos.y;
-   float lastDy = isAdjustingModulator ? 0 : mLastDragPos.y - mClickStartPos.y;
+   const bool useVerticalPrecision = mVerticalPrecisionDrag && !isAdjustingModulator;
+   float dy = useVerticalPrecision ? y - mClickStartPos.y : 0;
+   float lastDy = useVerticalPrecision ? mLastDragPos.y - mClickStartPos.y : 0;
 
    float lastCursorPos = (mLastDragPos.x - 1) / (mWidth - 2);
    float pos = PrecisionDrag::Apply(mDragOffset, cursorPos, lastCursorPos, dy, lastDy, fineTuneFactor, !fineTune);

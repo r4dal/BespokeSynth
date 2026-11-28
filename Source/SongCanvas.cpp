@@ -135,6 +135,7 @@ void SongCanvas::CreateUIControls()
    mMeasureSlider->SetNoHover(true);
    mMeasureSlider->SetCableTargetable(false); //TODO, this still isn't safe. These controls may still be targeted by self-created LFOs
    mMeasureSlider->SetTextAlpha(0);
+   mMeasureSlider->SetVerticalPrecisionDrag(false); //The playhead has to stay under the cursor.
 
    mRackGrid = new FlowGrid(8, GetRackGridStartYOffset(), mCanvas->GetWidth() - 16 + GetCanvasStartXOffset(), 32, mFlowGridRows, this, this);
    mRackGrid->CreateUIControls(); //Needs to be called, or the IDrawableModule throws a fit later.
@@ -185,6 +186,7 @@ void SongCanvas::CreateUIControls()
    mHeaderOffset += mResetButton->GetRect(true).width + 2;
    mTransportSlider = new FloatSlider(this, "transport", mHeaderOffset, headerYOffset, 54, 15, &mTime, 0, 12);
    mTransportSlider->SetShowName(false);
+   mTransportSlider->SetVerticalPrecisionDrag(false);
    mHeaderOffset += mTransportSlider->GetRect(true).width;
 
    mHeaderOffset += 16;
