@@ -1840,14 +1840,6 @@ void SongCanvas::LoadLayout(const ofxJSONElement& moduleInfo)
    samplerPreviewAudio["always"] = 2;
    mModuleSaveData.LoadEnum<EnumSamplerAudioPreviewMode>("sampler_preview_audio_on_click", moduleInfo, 0, nullptr, &samplerPreviewAudio);
 
-   EnumMap samplerResizePreviewMap;
-   samplerResizePreviewMap["scale"] = 0;
-   samplerResizePreviewMap["pitch"] = 1;
-   samplerResizePreviewMap["percent"] = 2;
-   samplerResizePreviewMap["time"] = 3;
-   samplerResizePreviewMap["all"] = 4;
-   mModuleSaveData.LoadEnum<EnumSamplerAudioResizeText>("sampler_resize_text", moduleInfo, 0, nullptr, &samplerResizePreviewMap);
-
    mModuleSaveData.LoadBool("reset_button_also_stops", moduleInfo, false);
    EnumMap mapCols;
    mapCols["red"] = 0;
@@ -1881,8 +1873,6 @@ void SongCanvas::SetUpFromSaveData()
    mLocalModeColor = mModuleSaveData.GetEnum<EnumSongCanvasStyle>("local_colour_style");
 
    mSamplerAudioPreviewMode = mModuleSaveData.GetEnum<EnumSamplerAudioPreviewMode>("sampler_preview_audio_on_click");
-
-   mSamplerAudioResizeText = mModuleSaveData.GetEnum<EnumSamplerAudioResizeText>("sampler_resize_text");
 
    for (auto rack : mRackGrid->GetAllElements())
    {

@@ -261,16 +261,6 @@ public:
    };
    EnumSamplerAudioPreviewMode mSamplerAudioPreviewMode = EnumSamplerAudioPreviewMode::TwoSecondsOrLess;
 
-   enum class EnumSamplerAudioResizeText
-   {
-      Scale = 0,
-      Pitch = 1,
-      Percent = 2,
-      Time = 3,
-      All = 4,
-   };
-   EnumSamplerAudioResizeText mSamplerAudioResizeText = EnumSamplerAudioResizeText::Scale;
-
 private:
    struct SongCanvasLayer
    {
