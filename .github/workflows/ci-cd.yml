@@ -1,6 +1,12 @@
 name: Build And Release
 
 on:
+  # Pushes to work branches only build and check formatting, they never release.
+  push:
+    branches-ignore:
+      - songcanvas-main
+    tags-ignore:
+      - '**'
   pull_request:
     types: [closed]
     branches:
@@ -14,7 +20,7 @@ jobs:
   check-release:
     name: Release Existence Check
     runs-on: ubuntu-22.04
-    if: github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,6 +29,7 @@ jobs:
 
       - name: Read tag from template
         id: read_tag
+        if: github.event_name != 'push'
         run: |
           tag_line="$(sed -n '1p' RELEASE_TEMPLATE.md)"
           tag="${tag_line#Tag: }"
@@ -33,6 +40,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Fail if release already exists
+        if: github.event_name != 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -53,7 +61,7 @@ jobs:
       matrix:
         include:
           - name: macOS-x64
-            runner: macos-14
+            runner: macos-15
             platform: macos
             artifact_name: INSTALLER_MAC_NIGHTLY
           - name: windows-x64
@@ -344,6 +352,7 @@ jobs:
 
   release:
     name: Release
+    if: github.event_name != 'push'
     runs-on: ubuntu-22.04
     needs:
       - build

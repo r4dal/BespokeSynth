@@ -271,7 +271,8 @@ void Canvas::OnClicked(float x, float y, bool right)
          {
             SelectElement(mElements[i]);
             clickedElement = true;
-            mListener->CanvasElementClicked(mElements[i]);
+            if (mListener)
+               mListener->CanvasElementClicked(mElements[i]);
             if (mClickedElement)
                mClickedElementStartMousePos.set(TheSynth->GetRawMouseX(), TheSynth->GetRawMouseY());
 
@@ -389,6 +390,7 @@ bool Canvas::MouseMoved(float x, float y)
                {
                   start = quantOver;
                }
+               start = element->ConstrainResize(start, true);
                element->SetStart(start, false);
             }
          }
@@ -418,6 +420,7 @@ bool Canvas::MouseMoved(float x, float y)
                {
                   end = quantOver;
                }
+               end = element->ConstrainResize(end, false);
                element->SetEnd(end);
             }
          }
@@ -676,8 +679,10 @@ void Canvas::KeyPressed(int key, bool isRepeat)
          for (auto* element : mElements)
          {
             if (element->GetHighlighted())
-               element->mCol += direction;
+               element->mCol = ofClamp(element->mCol + direction, 0, mNumCols - 1);
          }
+         if (mListener)
+            mListener->CanvasUpdated(this);
       }
       if (key == OF_KEY_UP || key == OF_KEY_DOWN)
       {
@@ -689,8 +694,10 @@ void Canvas::KeyPressed(int key, bool isRepeat)
          for (auto* element : mElements)
          {
             if (element->GetHighlighted())
-               element->mRow += direction;
+               element->mRow = ofClamp(element->mRow + direction, 0, mNumRows - 1);
          }
+         if (mListener)
+            mListener->CanvasUpdated(this);
       }
    }
 }
@@ -796,28 +803,38 @@ void Canvas::Clear()
 
 namespace
 {
-   const int kSaveStateRev = 5;
+   //The format used by the original BespokeSynth. Keep writing it, so that patches stay compatible.
+   const int kSaveStateRev = 3;
+   //Adds the data needed by canvases with an extended element factory, which only SongCanvas has.
+   //Also accepted from any canvas on load, as earlier builds of this fork wrote it everywhere.
+   const int kExtendedSaveStateRev = 5;
 }
 
 void Canvas::SaveState(FileStreamOut& out)
 {
-   out << kSaveStateRev;
+   const bool extended = mElementCreatorWArgs != nullptr;
+   out << (extended ? kExtendedSaveStateRev : kSaveStateRev);
 
-   out << mLength;
+   if (extended)
+      out << mLength;
    out << mNumCols;
    out << mNumRows;
    out << mNumVisibleRows;
    out << mRowOffset;
    out << mLoopStart;
    out << mLoopEnd;
-   out << mViewStart;
-   out << mViewEnd;
+   if (extended)
+   {
+      out << mViewStart;
+      out << mViewEnd;
+   }
    out << (int)mElements.size();
    for (int i = 0; i < mElements.size(); ++i)
    {
       out << mElements[i]->mCol;
       out << mElements[i]->mRow;
-      out << mElements[i]->mFactoryArgs;
+      if (extended)
+         out << mElements[i]->mFactoryArgs;
       mElements[i]->SaveState(out);
    }
 }
@@ -826,7 +843,7 @@ void Canvas::LoadState(FileStreamIn& in, bool shouldSetValue)
 {
    int rev;
    in >> rev;
-   LoadStateValidate(rev <= kSaveStateRev);
+   LoadStateValidate(rev <= kExtendedSaveStateRev);
 
    if (rev >= 5)
       in >> mLength;

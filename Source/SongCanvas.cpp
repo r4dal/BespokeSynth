@@ -520,7 +520,9 @@ void SongCanvas::DrawModule()
    ofColor labelColor = ofColor{ 0, 0, 0, 130 };
 
    mMeasureSlider->SetDimensions(mCanvas->GetWidth() + 2, 15); //+2 fixes a very slight but annoying visual disconnect between it and the Canvas transport line.
-   mMeasureSlider->SetExtents(mMeasureStart + mCanvas->mViewStart, mMeasureStart + mCanvas->mViewEnd);
+   //In local mode the time is relative to the start of the canvas.
+   const float timeAtCanvasStart = mLocalMode ? 0 : mMeasureStart;
+   mMeasureSlider->SetExtents(timeAtCanvasStart + mCanvas->mViewStart, timeAtCanvasStart + mCanvas->mViewEnd);
    //DrawTextNormal("measure", 4, 8);
    mTransportSlider->Draw();
    mResetButton->Draw();
@@ -679,7 +681,8 @@ void SongCanvas::DrawModule()
       ofSetColor(GetFancyStyleColour(mGlobalModeColor, mTime));
    else
       ofSetColor(GetFancyStyleColour(mLocalModeColor, mTime));
-   float markerLinePos = startCanvasOffset + ofMap(mCanvasRelativeTime * mMeasureCount, mCanvas->mViewStart, mCanvas->mViewEnd, 0, mCanvas->GetWidth());
+   //Drawn from the same time as the slider head, with the same 1px inset the slider uses.
+   float markerLinePos = startCanvasOffset + 1 + ofMap(mTime - timeAtCanvasStart, mCanvas->mViewStart, mCanvas->mViewEnd, 0, mCanvas->GetWidth());
    if (markerLinePos > startCanvasOffset && markerLinePos < mWidth)
       ofLine(markerLinePos, GetCanvasYOffset(), markerLinePos, canvasFoot);
    ofSetColor(ofColor::grey);
@@ -814,15 +817,19 @@ void SongCanvas::CanvasUpdated(Canvas* canvas)
    {
       auto elms = mCanvas->GetElements();
 
+      mAudioNotes.clear();
+      for (auto* element : elms)
+         mAudioNotes.push_back(dynamic_cast<SongCanvasNote*>(element));
+
       //How many chunks should we have?
       int colNum = mCanvas->GetNumCols();
 
       mChunkAmount = CLAMP(colNum, 50, 200);
 
       //Regenerate the canvas list.
-      for (int i = 0; i < mChunkAmount; ++i)
+      for (auto& chunk : mCanvasChunkList)
       {
-         mCanvasChunkList[i].clear();
+         chunk.clear();
       }
 
       for (int i = 0; i < elms.size(); i++)
@@ -876,9 +883,13 @@ void SongCanvas::Resize(float w, float h)
       mMeasureSize = (w - mStartCanvasXOffset) / mMeasureCount;
    }
 
-   int multiple = std::ceil((w - LayersListWidthSize) / mMeasureSize);
-   //Snap to a strict size.
-   w = LayersListWidthSize + multiple * mMeasureSize;
+   //When the measure count follows the width, snap to whole measures.
+   //Otherwise measures stretch to fit, and a loaded size has to be restored exactly.
+   if (mAutoScaleMeasureCount && !mReloadMeasureLoadFlag)
+   {
+      int multiple = std::ceil((w - mStartCanvasXOffset) / mMeasureSize - kMeasureSnapTolerance);
+      w = mStartCanvasXOffset + multiple * mMeasureSize;
+   }
    mWidth = w;
    mHeight = h;
 
@@ -937,6 +948,7 @@ void SongCanvas::Resize(float w, float h)
 
 void SongCanvas::AddNewLayer(int index, SongCanvasLayer layer)
 {
+   std::lock_guard lock(mAudioStateMutex);
    seqLayers.push_back(layer);
    int layerCount = seqLayers.size();
    int lIndex = layerCount - 1;
@@ -957,6 +969,7 @@ void SongCanvas::AddNewLayer(int index, SongCanvasLayer layer)
 }
 void SongCanvas::DeleteLayer(int index)
 {
+   std::lock_guard lock(mAudioStateMutex);
    int lIdx = seqLayers.size() - 1;
    MoveLayerTo(index, lIdx);
 
@@ -977,6 +990,7 @@ void SongCanvas::DeleteLayer(int index)
 }
 void SongCanvas::MoveLayerTo(int oldIndex, int newIndex)
 {
+   std::lock_guard lock(mAudioStateMutex);
    int idx = oldIndex;
    while (idx != newIndex)
    {
@@ -1029,6 +1043,7 @@ void SongCanvas::MoveLayerTo(int oldIndex, int newIndex)
 
 bool SongCanvas::IsCanvasElementActive(SongCanvasNote* element) const
 {
+   std::lock_guard lock(mAudioStateMutex);
    for (auto mActiveElement : mActiveElements)
    {
       if (mActiveElement == element)
@@ -1041,7 +1056,9 @@ void SongCanvas::TextEntryComplete(TextEntry* entry)
 {
    if (entry == mRackRenameTextBox)
    {
-      auto part = GetSelectedRackPart();
+      auto part = mCurrentElementBeingRenamed;
+      if (part == nullptr)
+         return;
       part->SetPartName(mRackRenameTextBox->GetText());
       SetRackElementRenameState(part, false);
       mRackRenameTextBox->SetPosition(-500, -500);
@@ -1075,7 +1092,7 @@ void SongCanvas::ReloadMeasures(bool overrideAutoFit)
    }
    if (mAutoScaleMeasureCount && !overrideAutoFit)
    {
-      mMeasureCount = ceil(mCanvas->GetWidth() / mMeasureSize);
+      mMeasureCount = ceil(mCanvas->GetWidth() / mMeasureSize - kMeasureSnapTolerance);
       mMeasureCount = MAX(1, mMeasureCount);
    }
    else
@@ -1086,7 +1103,9 @@ void SongCanvas::ReloadMeasures(bool overrideAutoFit)
    {
       mMeasureEnd = mMeasureStart + mMeasureCount;
    }
-   mMeasureSize = ceil(mCanvas->GetWidth() / static_cast<float>(mMeasureCount));
+   //While auto scaling, the measure size stays put so that repeated layouts don't make the module creep wider.
+   if (!mAutoScaleMeasureCount || overrideAutoFit)
+      mMeasureSize = mCanvas->GetWidth() / static_cast<float>(mMeasureCount);
    mCanvas->SetLength(mMeasureCount); //This line is responsible for an untold amount of misery.
    if (mAlteredIntervalFlag)
    {
@@ -1409,6 +1428,9 @@ void SongCanvas::ElementRemoved(CanvasElement* element)
 {
    std::lock_guard lock(mAudioStateMutex);
    SongCanvasNote* sElement = dynamic_cast<SongCanvasNote*>(element);
+   mAudioNotes.erase(std::remove(mAudioNotes.begin(), mAudioNotes.end(), sElement), mAudioNotes.end());
+   for (auto& chunk : mCanvasChunkList)
+      chunk.erase(std::remove(chunk.begin(), chunk.end(), sElement), chunk.end());
    //If any of them are playing, we send notes off.
    for (int i = 0; i < mActiveElements.size(); ++i)
    {
@@ -1416,6 +1438,7 @@ void SongCanvas::ElementRemoved(CanvasElement* element)
       {
          sElement->GetRackElement()->OnExit(sElement, gTime);
          mActiveElements.erase(mActiveElements.begin() + i);
+         --i;
       }
    }
    mPartCanvasDirty = true;
@@ -1500,6 +1523,7 @@ void SongCanvas::UserUpdatedCanvasTimeline(float newLoopMin, float newLoopMax)
 
 void SongCanvas::OnReset()
 {
+   std::lock_guard lock(mAudioStateMutex);
    for (auto el : mActiveElements)
    {
       el->GetRackElement()->OnExit(el, gTime);
@@ -1540,13 +1564,6 @@ void SongCanvas::OnTransportAdvanced(float amount)
    }
 
    mLastTime = mTime;
-
-   //First check if we have any cleanup to do.
-   if (mPartCanvasDirty)
-   {
-      CanvasUpdated(mCanvas);
-      mPartCanvasDirty = false;
-   }
 
 
    if (!mLocalMode) //Global Time ops
@@ -1868,6 +1885,7 @@ void SongCanvas::SaveState(FileStreamOut& out)
    out << mFlowGridRows;
    out << mInternalRackIDCounter; //We have to save this increment, so we don't get bugs where racks get assigned duplicate ids.
    mRackGrid->SaveElements(out);
+   mRackGrid->SaveRowLayout(out);
 
    //Let's save the canvas states now.
    mCanvas->SaveState(out);
@@ -1903,7 +1921,10 @@ void SongCanvas::SaveState(FileStreamOut& out)
 }
 void SongCanvas::LoadState(FileStreamIn& in, int rev)
 {
+   ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
    mIsLoading = true;
+   mLoadingRev = rev;
+   mLastMsPerBar = -1; //Forces clip lengths to be refreshed once the tempo is known.
    int canvasLayerCount;
 
    //restore our canvas
@@ -1952,6 +1973,8 @@ void SongCanvas::LoadState(FileStreamIn& in, int rev)
       in >> mFlowGridRows;
    in >> mInternalRackIDCounter;
    mRackGrid->LoadElements(new SongCanvasRackFactory(this), in);
+   if (rev >= 12)
+      mRackGrid->LoadRowLayout(in);
 
    //time to set up our Canvas and scaling now
    //OLD CANVAS LOADING
@@ -1992,6 +2015,9 @@ void SongCanvas::LoadState(FileStreamIn& in, int rev)
    {
       mCanvas->LoadState(in);
    }
+
+   for (auto* element : mCanvas->GetElements())
+      element->mRow = CLAMP(element->mRow, 0, static_cast<int>(seqLayers.size()) - 1);
 
    CanvasUpdated(mCanvas);
    //More misc stuff.
@@ -2133,10 +2159,13 @@ void SongCanvas::SetNewRackDropdownContext(SongCanvasRackElement* element)
 
 void SongCanvas::AddNewRackPart(SongCanvasRackElement* element, bool autoSetup)
 {
+   ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
    std::lock_guard lock(mAudioStateMutex);
    if (autoSetup)
    {
       mRackGrid->AddFlowElement(element);
+      if (auto* enabler = dynamic_cast<SongCanvasRackEnabler*>(element))
+         enabler->AssignUnusedColor();
    }
 
    if (auto audioR = dynamic_cast<SongCanvasAudioRackElement*>(element))
@@ -2157,6 +2186,7 @@ void SongCanvas::AddNewRackPart(SongCanvasRackElement* element, bool autoSetup)
 
 void SongCanvas::DeleteRackElement(SongCanvasRackElement* element)
 {
+   ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
    std::lock_guard lock(mAudioStateMutex);
    if (element == mCurrentElementBeingRenamed)
       mCurrentElementBeingRenamed = nullptr;
@@ -2171,10 +2201,15 @@ void SongCanvas::DeleteRackElement(SongCanvasRackElement* element)
       if (auto* sampler = dynamic_cast<SongCanvasRackSampler*>(audioElement))
          sampler->KillAudio();
       RemoveFromVector(audioElement, mAudioRacks);
-      ScheduleRackDisposal(audioElement);
+      mScheduleMixerSort = true; //Its mixer may be unused now.
    }
-   else
-      mRackGrid->DeleteFlowElement(element);
+
+   //Disconnect it from everything, the object itself stays around.
+   TheTransport->RemoveListener(element);
+   IUIControl::DestroyCablesTargetingControls(element->GetUIControls());
+   element->SetEnabled(false);
+   element->Exit();
+   mRackGrid->RemoveFlowElement(element);
 }
 std::vector<SongCanvasRackElement*> SongCanvas::GetAllRackElements() const
 {
@@ -2217,6 +2252,9 @@ void SongCanvas::OpenRightClickRackMenu(SongCanvasRackElement* element)
 
 void SongCanvas::ProcessRackElementRightClickDropdown(DropdownList* list)
 {
+   if (mRightClickDropdownElementContext == nullptr)
+      return;
+
    switch (static_cast<RackElementRightClickBaseOptions>(mRackElementRightClickIndex))
    {
       case RackElementRightClickBaseOptions::Nothing: break;
@@ -2252,6 +2290,7 @@ void SongCanvas::ProcessRackElementRightClickDropdown(DropdownList* list)
 
 bool SongCanvas::IsRackActive(SongCanvasRackElement* rackPart) const
 {
+   std::lock_guard lock(mAudioStateMutex);
    for (auto p : mActiveElements)
    {
       if (p->GetRackElement() == rackPart)
@@ -2264,6 +2303,26 @@ bool SongCanvas::IsRackActive(SongCanvasRackElement* rackPart) const
 ///Audio Processing///
 //////////////////////
 
+bool SongCanvas::GetPlayheadMeasures(int sampleOffset, double& measures) const
+{
+   const double offsetMs = sampleOffset * gInvSampleRateMs;
+   if (!mLocalMode)
+   {
+      //The transport accounts for queued loop jumps.
+      measures = TheTransport->GetMeasureTime(gTime + offsetMs) - mMeasureStart;
+      return true;
+   }
+
+   if (mLocalStopped)
+      return false;
+
+   measures = mTime + offsetMs / TheTransport->MsPerBar();
+   const double loopLength = mCanvas->mLoopEnd - mCanvas->mLoopStart;
+   if (mOnEndMeasure == enumOEMLoop && loopLength > 0 && measures >= mCanvas->mLoopEnd)
+      measures -= loopLength;
+   return true;
+}
+
 void SongCanvas::Process(double time)
 {
    PROFILER(SongCanvas);
@@ -2272,12 +2331,6 @@ void SongCanvas::Process(double time)
 
    if (!mEnabled)
       return;
-   //Dead racks? Have at it!
-   int cleans = mRackGrid->DisposeScheduled();
-   if (cleans > 0)
-   {
-      mScheduleMixerSort = true;
-   }
 
    //Check if there's mixers in need of dumping.
    while (!mMixerDisposalQueue.empty())
@@ -2286,16 +2339,6 @@ void SongCanvas::Process(double time)
       RemoveFromVector(d, mMixers);
       delete d;
       mMixerDisposalQueue.pop_back();
-   }
-
-   //Are we having fun with the Tempo? Update it here:
-   if (mLastTempo != TheTransport->GetTempo())
-   {
-      mLastTempo = TheTransport->GetTempo();
-      for (int i = 0; i < mAudioRacks.size(); ++i)
-      {
-         mAudioRacks[i]->OnTempoUpdated();
-      }
    }
 
    //Process the audio making racks
@@ -2399,22 +2442,31 @@ void SongCanvas::SortMixers(int reserveIndex)
       {
          auto gg = mMixers[i];
          ScheduleMixerDisposal(gg);
-         mixUsers.erase(mixUsers.begin() + i);
-         i--;
       }
    }
 
    //Now set the footer size depending on the number of mixers.
    UpdateSongCanvasMixerYSpacing();
 }
+//Runs on the UI thread. Clips are only ever looked up and resized from here, as the UI adds and removes them.
 void SongCanvas::Poll()
 {
-   if (TheSynth->IsAudioPaused())
+   std::lock_guard lock(mAudioStateMutex);
+
+   //Are we having fun with the Tempo (or time signature)? Update it here:
+   if (mLastMsPerBar != TheTransport->MsPerBar())
    {
-      if (!mLocalMode)
-         mCanvasRelativeTime = (mTime - mMeasureStart + 0.02f) / mMeasureCount;
-      else
-         mCanvasRelativeTime = (mTime + 0.02f) / mMeasureCount;
+      mLastMsPerBar = TheTransport->MsPerBar();
+      for (int i = 0; i < mAudioRacks.size(); ++i)
+      {
+         mAudioRacks[i]->OnTempoUpdated();
+      }
+   }
+
+   if (mPartCanvasDirty)
+   {
+      mPartCanvasDirty = false;
+      CanvasUpdated(mCanvas);
    }
 }
 
@@ -2505,8 +2557,4 @@ void SongCanvas::ScheduleMixerDisposal(SongCanvasMixer* mixer)
       mMixerControlsSelected = nullptr;
    mixer->PreDispose();
    mMixerDisposalQueue.push_back(mixer);
-}
-void SongCanvas::ScheduleRackDisposal(SongCanvasRackElement* rack)
-{
-   mRackGrid->ScheduleDeletion(rack);
 }

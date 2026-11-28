@@ -24,16 +24,12 @@ public:
    static IDrawableModule* Create() { return new SongCanvasRackSampler("Part", nullptr); };
    void OnEnter(SongCanvasNote* element, double time) override;
    void OnExit(SongCanvasNote* element, double time) override;
-   int GetPitchFromNote(SongCanvasNote* element);
-   int GetPitchFromCanvasElementSize(float size);
-   float GetCanvasElementSizeFromPitch(int notePitch);
    void LoadFileSample();
-   void UpdateSampleLength(SongCanvasNoteSampler* element);
+   void ApplyClipLength(SongCanvasNoteSampler* element); //Sizes a clip from its duration at the current tempo.
    float GetPreferredWidth() const override;
    void ButtonClicked(ClickButton* button, double time) override;
    bool MouseMoved(float x, float y) override;
    void SetSample(Sample* sample);
-   float GetSampleLengthForCanvasInPitchBase();
    int PlaySample(int notePitch = 48);
    void OnPostResize() override;
    void OnClicked(float x, float y, bool right) override;
@@ -55,7 +51,7 @@ public:
    //Canvas Stuff
    void SetupCanvasPart(SongCanvasNote* element) override;
    void DrawCanvasNoteGraphics(SongCanvasNote* element, ofRectangle rect) override;
-   float GetNotePosQuantizationOverride(SongCanvasNote* element, float input, int context) override;
+   float ConstrainNoteResize(SongCanvasNote* element, float input, bool isStartEdge) override;
    int GetRackNoteFactoryArgs() override { return 1; };
 
    void OnTempoUpdated() override;
@@ -109,11 +105,36 @@ protected:
    float GetMinTextSpace() const override { return 35; }
 
 private:
+   //One clip being read from the sample, following the playhead.
+   struct ClipStream
+   {
+      const SongCanvasNote* mNote{ nullptr }; //Only used as an identifier once released.
+      bool mActive{ false };
+      bool mReleasing{ false };
+      bool mUseEnvelope{ false };
+      bool mEnvelopeRelease{ false }; //Released at the end of its clip, so the envelope tail plays out.
+      double mPos{ 0 }; //In file samples.
+      double mStep{ 1 };
+      double mOffset{ 0 }; //Difference from the playhead position, introduced by tempo changes.
+      float mGain{ 0 };
+      ::ADSR mEnvelope;
+   };
+   static constexpr int kMaxClipStreams = 32;
+   static constexpr int kMaxClipsPerBuffer = 64;
+
+   void ProcessClips(double time, int bufferSize);
+   ClipStream* FindStream(const SongCanvasNote* note);
+   ClipStream* AllocateStream();
+   void ReleaseStream(ClipStream& stream, double time, bool atClipEnd);
+   void RenderStream(ClipStream& stream, double time, int bufferPos, float volume);
+   void ClearStreams();
+
+   std::array<ClipStream, kMaxClipStreams> mStreams{};
+   double mStreamMsPerBar{ -1 };
+
    Sample* mSample{ nullptr };
    bool mLongSample{ false };
    bool mSCLoadingDone{ true };
-   float mSampleBaseTimeDuration{ -1.0f };
-   float mSampleBaseOldTimeDuration{ -1.0f };
 
    bool mExpandProperties{ true };
    bool mExpandPropertiesButtonHovered{ false };
@@ -135,13 +156,6 @@ private:
    float const kOptionsPadding{ 4 };
    float const kExpandPropertiesButtonWidthPref{ 10 };
 
-   int mCachedPitch{ -1 };
-   float mCachedSize{ -1 };
-
-   SongCanvasNote* mVoiceNoteMap[kNumVoices];
-   double mVoiceNoteTime[kNumVoices];
-   int mActiveSampleVoices;
-
    float mExpandPropertiesWidth{ 0 };
    ofVec2f mExpandPropertiesTrianglePos{ 0, 0 };
    ChannelBuffer mWriteBuffer;
@@ -161,5 +175,9 @@ public:
 
    CanvasElement* CreateDuplicate() const override;
 
+   double GetPlaybackRate() const { return std::exp2((mPitch - 48) / 12.0); }
+
    int mPitch{ 48 };
+   double mTrimStart{ 0 }; //Seconds of the file skipped before the clip starts.
+   double mDuration{ -1 }; //Length of the clip in seconds of playback. Negative until a sample is available.
 };

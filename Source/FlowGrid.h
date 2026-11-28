@@ -70,11 +70,9 @@ public:
    void InitAllFlowElements() const; //Only called automatically after the parent module is initialized.
    std::vector<FlowGridElement*> GetAllElements() { return mElementList; }
 
-   //Removes and deletes the Flow Element. If the element is multithreaded (also on the audio thread) call
-   //ScheduleDeletion() first, then Delete or Cleanup in the audio thread.
-   void DeleteFlowElement(FlowGridElement* element);
-   void ScheduleDeletion(FlowGridElement* element); //Schedules a rack module for deletion. Removes it from call chains and readies it for Cleanup.
-   int DisposeScheduled(); //Deletes all modules in queue for cleanup. Returns the number of cleanings, if any.
+   //Takes the element out of the grid. Like other Bespoke modules it is not deleted, as the audio thread
+   //and various UI pointers may still refer to it.
+   void RemoveFlowElement(FlowGridElement* element);
 
    void SetAllowDragAndDrop(bool setAllow) { mAllowDragAndDrop = setAllow; }
    void SetSelectedGridElement(FlowGridElement* element);
@@ -83,6 +81,9 @@ public:
 
    virtual void SaveElements(FileStreamOut& out);
    virtual void LoadElements(FlowGridElementFactory* factory, FileStreamIn& in);
+   //Which row each element sits in, and in what order. Load after LoadElements().
+   void SaveRowLayout(FileStreamOut& out) const;
+   void LoadRowLayout(FileStreamIn& in);
 
    FlowGridElement* GetSelectedGridElement() const { return mSelectedElement; }
    FlowGridElement* GetHoveredGridElement() const { return mHoveredElement; }
@@ -137,7 +138,6 @@ private:
    FlowGridElement* mLastSelectedElement{ nullptr };
    IFlowGridListener* mListener;
    std::vector<FlowGridElement*> mElementList;
-   std::vector<FlowGridElement*> mDisposalQueue;
    float mRowScalingSize[30];
 
 

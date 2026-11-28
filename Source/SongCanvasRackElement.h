@@ -62,6 +62,7 @@ public:
    virtual void SetupCanvasPart(SongCanvasNote* element){};
    virtual void DeletedCanvasPart(SongCanvasNote* element){};
    virtual float GetNotePosQuantizationOverride(SongCanvasNote* element, float input, int context) { return -1; }
+   virtual float ConstrainNoteResize(SongCanvasNote* element, float input, bool isStartEdge) { return input; }
 
 
    std::string* GetName() { return mElementName; }
@@ -111,10 +112,6 @@ protected:
    std::string mDisplayPartName; //The displayed name of the rack.
 
    //Canvas part colours here for consistency and ease of comparison.
-   const ofColor mCanvasEnablerColor = ofColor(180, 180, 180);
-   const ofColor mCanvasEnablerColor2 = ofColor(100, 100, 100);
-   const ofColor mCanvasEnablerInvertColor = ofColor(100, 100, 100);
-   const ofColor mCanvasEnablerInvertColor2 = ofColor(50, 50, 50);
    const ofColor mCanvasPulserColor = ofColor(180, 180, 0);
    const ofColor mCanvasLFOColor = ofColor::purple;
    const ofColor mCanvasSamplerColor = ofColor(40, 180, 40);
@@ -204,10 +201,20 @@ public:
    std::vector<DropdownListElement> GetRightClickOptions() override;
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
+   int GetModuleSaveStateRev() const override { return 2; }
+
+   static constexpr int kNumColors = 8;
+   void SetColorIndex(int index);
+   void AssignUnusedColor(); //Picks the palette colour used by the fewest other enablers.
 
 
 private:
+   void ApplyRackColor();
+   void RefreshCanvasParts();
+   ofColor GetPaletteColor() const;
+
    PatchCableSource* mEnablerCable;
+   int mColorIndex{ -1 };
 };
 
 /////////////

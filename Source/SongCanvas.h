@@ -87,7 +87,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 10; }
+   int GetModuleSaveStateRev() const override { return 12; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -123,9 +123,20 @@ public:
    void UserUpdatedCanvasTimeline(float newLoopMin, float newLoopMax) override;
    void OnReset();
    int GetMeasureCount() const { return mMeasureCount; }
-   bool IsLayerActive(int layerId) const { return seqLayers[layerId].enabled; }
+   bool IsLayerActive(int layerId) const { return layerId >= 0 && layerId < static_cast<int>(seqLayers.size()) && seqLayers[layerId].enabled; }
    bool IsCanvasElementActive(SongCanvasNote* element) const;
    void CanvasElementClicked(CanvasElement* element) override;
+   float GetCanvasLengthInMeasures() const { return mCanvas->GetLength(); }
+   void MarkCanvasDirty() { mPartCanvasDirty = true; }
+   int GetLoadingRev() const { return mLoadingRev; }
+
+   //Timeline playback
+   std::recursive_mutex& GetAudioStateMutex() const { return mAudioStateMutex; }
+   //Playhead position, in measures from the start of the canvas, for a sample of the current audio buffer.
+   //Returns false if the playhead isn't moving.
+   bool GetPlayheadMeasures(int sampleOffset, double& measures) const;
+   //All canvas clips. Only use while holding the audio state mutex.
+   const std::vector<SongCanvasNote*>& GetAudioNotes() const { return mAudioNotes; }
 
    //Racks
    void SetRackElementRenameState(SongCanvasRackElement* element, bool renaming);
@@ -335,6 +346,7 @@ private:
    int mMeasureCount{ 0 };
    int mMeasureEnd{ 0 }; //Secondary viewing style, translated internally to measure count.
    float mMeasureSize{ 0 };
+   static constexpr float kMeasureSnapTolerance = .001f; //Absorbs rounding errors, in measures.
    bool mAutoScaleMeasureCount{ true }; //If true, automatically increases the amount of measures the panel holds.
    bool mLoopOnEnd{ false };
    bool mResetButtonAlsoStops{ false };
@@ -462,7 +474,6 @@ private:
    SongCanvasMixer* mMixerControlsSelected{ nullptr };
    void UpdateSongCanvasMixerYSpacing();
    void ScheduleMixerDisposal(SongCanvasMixer* mixer);
-   void ScheduleRackDisposal(SongCanvasRackElement* rack);
    float const kMixerPreferredWidth{ 54 };
    float const kMixerControlsHeight{ 44 };
    float const kMixerControlsWidth{ 120 };
@@ -475,7 +486,9 @@ private:
    bool mScheduleMixerSort{ false };
    int mHighlightHintMixerId{ -1 };
    float mMixerDrawCompression{ 1.0f }; //0, width 0, 1
-   float mLastTempo = -1;
+   double mLastMsPerBar = -1;
+   int mLoadingRev{ 0 };
+   std::vector<SongCanvasNote*> mAudioNotes{};
    SongCanvasNote* mLastClickedNote{ nullptr };
    double mLastClickedNoteTime = 0;
 
@@ -489,7 +502,6 @@ private:
 
    //Need to destroy a multithreaded object, dump it here!
    std::vector<SongCanvasMixer*> mMixerDisposalQueue{};
-   std::vector<SongCanvasRackElement*> mRackDisposalQueue{}; //
 
    //Expert variables (Unused)
    bool expertPanelEnabled{ false };

@@ -74,6 +74,10 @@ public:
    // Return -1 to ignore.
    virtual float DragQuantizationOverride(float input, int context) { return -1; };
 
+   // Called while an edge is being dragged, after snapping. Returns the position (0-1) to actually use,
+   // letting an element limit its size or react to the resize before it is applied.
+   virtual float ConstrainResize(float input, bool isStartEdge) { return input; }
+
    virtual void CheckboxUpdated(std::string label, bool value, double time);
    virtual void FloatSliderUpdated(std::string label, float oldVal, float newVal, double time);
    virtual void IntSliderUpdated(std::string label, int oldVal, float newVal, double time);
