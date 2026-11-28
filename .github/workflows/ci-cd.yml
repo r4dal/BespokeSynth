@@ -360,14 +360,11 @@ jobs:
             mv -- "$f" "${base}_${short_hash}_$(date +%F).${ext}"
           done
 
-          # The notes are RELEASE_TEMPLATE.md, without its old "Tag:" and "Title:" lines.
           image_url="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/RELEASE_IMAGE.png"
           {
             echo "![]($image_url)"
             echo ""
             echo "Built from commit ${{ github.sha }} on $(date +%F)."
-            echo ""
-            sed -e '/^Tag: /d' -e '/^Title: /d' RELEASE_TEMPLATE.md
           } > ReleaseNotes.md
 
           ls -alFh releases
