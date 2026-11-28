@@ -1254,6 +1254,7 @@ void SongCanvas::DropdownUpdated(DropdownList* list, int oldVal, double time)
       if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPDelete)
       {
          DeleteLayer(idx);
+         FeatureResize(0, 0); //The remaining layers are taller now: move their controls.
       }
       else if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPAddNewLayerBelow)
       {
