@@ -935,7 +935,7 @@ void SongCanvas::Resize(float w, float h)
    for (int i = 0; i < seqLayers.size(); ++i)
    {
       float layerPosSpacing = mCanvas->GetHeight() / static_cast<float>(seqLayers.size());
-      float midCentering = layerPosSpacing / 4;
+      float midCentering = (layerPosSpacing - kLayerControlHeight) / 2;
       mLayerNameTextbox[i]->SetPosition(28 + LayerGripWidth, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
       mLayerEnableCheckbox[i]->SetPosition(mStartCanvasXOffset - 13, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
       mLayerSettingsButton[i]->SetPosition(4 + LayerGripWidth, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
@@ -968,7 +968,7 @@ void SongCanvas::AddNewLayer(int index, SongCanvasLayer layer)
    mCanvas->SetNumVisibleRows(layerCount);
 
    float layerPosSpacing = mCanvas->GetHeight() / static_cast<float>(layerCount);
-   float midCentering = layerPosSpacing / 4;
+   float midCentering = (layerPosSpacing - kLayerControlHeight) / 2;
 
    mLayerNameTextbox[lIndex] = new TextEntry(this, ("layer" + std::to_string(lIndex)).c_str(), 28 + LayerGripWidth, GetCanvasYOffset() + midCentering + lIndex * layerPosSpacing, 12, &seqLayers[lIndex].layerName);
    mLayerNameTextbox[lIndex]->SetCableTargetable(false);
@@ -1366,6 +1366,7 @@ void SongCanvas::OnClicked(float x, float y, bool right)
    {
       mDraggedLayer = GetLayerAt(y);
       mLayerDropIndex = mDraggedLayer;
+      mLayerDragY = y;
       return;
    }
 
@@ -1395,8 +1396,13 @@ bool SongCanvas::MouseMoved(float x, float y)
 
    mRackGrid->MouseMoved(x, y);
 
+   const bool onGrip = x >= 0 && x < 4 + LayerGripWidth && y >= GetCanvasYOffset() && y < GetCanvasYOffset() + mCanvas->GetHeight();
+   mHoveredLayerGrip = onGrip ? GetLayerAt(y) : -1;
    if (mDraggedLayer != -1)
+   {
       mLayerDropIndex = GetLayerAt(y);
+      mLayerDragY = y;
+   }
    /* Uncomment this to easily check mixer compression
     * Press Shift and move your mouse around, it's handy!*/
    if (x >= 0 && x < mWidth && y >= 0 && y < mHeight)
@@ -1449,29 +1455,65 @@ int SongCanvas::GetLayerAt(float y) const
 void SongCanvas::DrawLayerGrips()
 {
    ofPushStyle();
-   ofFill();
 
    const float top = mCanvas->GetPosition(true).y;
    const float layerHeight = mCanvas->GetHeight() / seqLayers.size();
+   const float rowWidth = GetCanvasStartXOffset() + mCanvas->GetWidth() - 2;
+   const ofColor highlight(255, 200, 0);
+
+   ofFill();
    for (int i = 0; i < static_cast<int>(seqLayers.size()); ++i)
    {
-      if (i == mDraggedLayer)
-         ofSetColor(255, 200, 0);
-      else
-         ofSetColor(255, 255, 255, 110);
-
-      //Three short bars, vertically centred on the layer.
       const float centre = top + (i + .5f) * layerHeight;
+      const bool lit = i == mDraggedLayer || (mDraggedLayer == -1 && i == mHoveredLayerGrip);
+
+      //A button-like background, so the grip reads as something to grab.
+      ofSetColor(255, 255, 255, lit ? 60 : 20);
+      ofRect(3, centre - kLayerControlHeight / 2, LayerGripWidth, kLayerControlHeight, 2);
+
+      if (lit)
+         ofSetColor(highlight);
+      else
+         ofSetColor(255, 255, 255, 140);
       for (int bar = -1; bar <= 1; ++bar)
-         ofRect(5, centre + bar * 3 - .5f, 8, 1, 0);
+         ofRect(5.5f, centre + bar * 3.5f - .5f, LayerGripWidth - 5, 1, 0);
    }
 
-   //Show where the dragged layer will end up.
-   if (mDraggedLayer != -1 && mLayerDropIndex != mDraggedLayer)
+   if (mDraggedLayer != -1)
    {
-      const int edge = mLayerDropIndex > mDraggedLayer ? mLayerDropIndex + 1 : mLayerDropIndex;
-      ofSetColor(255, 200, 0);
-      ofRect(2, top + edge * layerHeight - 1, GetCanvasStartXOffset() + mCanvas->GetWidth() - 2, 2, 0);
+      //Dim the layer being moved.
+      ofSetColor(0, 0, 0, 110);
+      ofRect(2, top + mDraggedLayer * layerHeight, rowWidth, layerHeight, 0);
+
+      //Highlight the position it will take, from the moment the grip is pressed.
+      const float targetY = top + mLayerDropIndex * layerHeight;
+      ofSetColor(highlight, 40);
+      ofRect(2, targetY, rowWidth, layerHeight, 0);
+      ofNoFill();
+      ofSetLineWidth(1);
+      ofSetColor(highlight, 180);
+      ofRect(2, targetY, rowWidth, layerHeight, 0);
+      ofFill();
+
+      //A solid line on the edge where it gets inserted.
+      if (mLayerDropIndex != mDraggedLayer)
+      {
+         const float edgeY = mLayerDropIndex > mDraggedLayer ? targetY + layerHeight : targetY;
+         ofSetColor(highlight);
+         ofRect(2, edgeY - 1.5f, rowWidth, 3, 0);
+      }
+
+      //A label following the cursor: which layer is held, and which position it would get.
+      const std::string label = seqLayers[mDraggedLayer].layerName + "  >  " + ofToString(mLayerDropIndex + 1);
+      const float labelWidth = GetStringWidth(label, 11) + 12;
+      const float labelY = ofClamp(mLayerDragY - 9, top, top + mCanvas->GetHeight() - 18);
+      const float labelX = 8 + LayerGripWidth;
+      ofSetColor(20, 20, 20, 235);
+      ofRect(labelX, labelY, labelWidth, 18, 3);
+      ofNoFill();
+      ofSetColor(highlight);
+      ofRect(labelX, labelY, labelWidth, 18, 3);
+      DrawTextNormal(label, labelX + 6, labelY + 13, 11);
    }
 
    ofPopStyle();

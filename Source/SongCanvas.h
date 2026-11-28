@@ -416,6 +416,9 @@ private:
    void DrawLayerGrips();
    int mDraggedLayer{ -1 };
    int mLayerDropIndex{ -1 };
+   int mHoveredLayerGrip{ -1 };
+   float mLayerDragY{ 0 };
+   static constexpr float kLayerControlHeight = 15; //Used to centre the controls of a layer.
    int mClipPitchSelection{ 48 };
    SongCanvasNote* mClipPitchTarget{ nullptr };
 
