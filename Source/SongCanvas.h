@@ -321,7 +321,8 @@ private:
    static const int mDefaultMeasureSpawnAmount = 12;
 
    static const int mOffsetFromTopSpacing = 54; //old val 38, 44, 50
-   static const int LayersListWidthSize = 150;
+   static const int LayersListWidthSize = 162;
+   static const int LayerGripWidth = 12; //Drag handle at the left of each layer.
    static const int AdvancedConfigHSize = 100;
    static const int FlowGridRowHeightSize = 32;
 
@@ -409,6 +410,12 @@ private:
    DropdownList* mRackElementRightClickDropdown{ nullptr };
    DropdownList* mLayerDropdownOptions{ nullptr };
    DropdownList* mClipPitchDropdown{ nullptr };
+
+   //Reordering layers by dragging their grip.
+   int GetLayerAt(float y) const; //Closest layer to a height within the module.
+   void DrawLayerGrips();
+   int mDraggedLayer{ -1 };
+   int mLayerDropIndex{ -1 };
    int mClipPitchSelection{ 48 };
    SongCanvasNote* mClipPitchTarget{ nullptr };
 
@@ -436,8 +443,6 @@ private:
    enum LayerDropDownOptions
    {
       enumLDPNothing,
-      enumLDPMoveUp,
-      enumLDPMoveDown,
       enumLDPAddNewLayerBelow,
       enumLDPDelete,
    };

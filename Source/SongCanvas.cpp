@@ -708,6 +708,7 @@ void SongCanvas::DrawModule()
       mLayerEnableCheckbox[i]->Draw();
       mLayerSettingsButton[i]->Draw();
    }
+   DrawLayerGrips();
    //Draw the rack
    if (mFlashRackStartTime > 0)
    {
@@ -935,9 +936,9 @@ void SongCanvas::Resize(float w, float h)
    {
       float layerPosSpacing = mCanvas->GetHeight() / static_cast<float>(seqLayers.size());
       float midCentering = layerPosSpacing / 4;
-      mLayerNameTextbox[i]->SetPosition(28, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
+      mLayerNameTextbox[i]->SetPosition(28 + LayerGripWidth, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
       mLayerEnableCheckbox[i]->SetPosition(mStartCanvasXOffset - 13, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
-      mLayerSettingsButton[i]->SetPosition(4, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
+      mLayerSettingsButton[i]->SetPosition(4 + LayerGripWidth, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
    }
 
 
@@ -969,7 +970,7 @@ void SongCanvas::AddNewLayer(int index, SongCanvasLayer layer)
    float layerPosSpacing = mCanvas->GetHeight() / static_cast<float>(layerCount);
    float midCentering = layerPosSpacing / 4;
 
-   mLayerNameTextbox[lIndex] = new TextEntry(this, ("layer" + std::to_string(lIndex)).c_str(), 28, GetCanvasYOffset() + midCentering + lIndex * layerPosSpacing, 12, &seqLayers[lIndex].layerName);
+   mLayerNameTextbox[lIndex] = new TextEntry(this, ("layer" + std::to_string(lIndex)).c_str(), 28 + LayerGripWidth, GetCanvasYOffset() + midCentering + lIndex * layerPosSpacing, 12, &seqLayers[lIndex].layerName);
    mLayerNameTextbox[lIndex]->SetCableTargetable(false);
    mLayerEnableCheckbox[lIndex] = new Checkbox(this, ("checkbox" + std::to_string(lIndex)).c_str(), mStartCanvasXOffset - 8, GetCanvasYOffset() + midCentering + lIndex * layerPosSpacing, &seqLayers[lIndex].enabled);
    mLayerEnableCheckbox[lIndex]->SetDisplayText(false);
@@ -1228,15 +1229,7 @@ void SongCanvas::DropdownUpdated(DropdownList* list, int oldVal, double time)
    if (list == mLayerDropdownOptions)
    {
       int idx = mLayerDropdownOptionButtonIndex;
-      if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPMoveUp)
-      {
-         MoveLayerTo(idx, idx - 1);
-      }
-      else if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPMoveDown)
-      {
-         MoveLayerTo(idx, idx + 1);
-      }
-      else if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPDelete)
+      if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPDelete)
       {
          DeleteLayer(idx);
       }
@@ -1334,11 +1327,6 @@ void SongCanvas::ButtonClicked(ClickButton* button, double time)
       {
          mLayerDropdownOptionButtonIndex = i;
          mLayerDropdownOptions->Clear();
-         if (i > 0)
-            mLayerDropdownOptions->AddLabel("Move up", LayerDropDownOptions::enumLDPMoveUp);
-         if (i + 1 < seqLayers.size())
-            mLayerDropdownOptions->AddLabel("Move down", LayerDropDownOptions::enumLDPMoveDown);
-
          if (seqLayers.size() + 1 < MaxLayers)
             mLayerDropdownOptions->AddLabel("Add new layer", LayerDropDownOptions::enumLDPAddNewLayerBelow);
 
@@ -1372,6 +1360,15 @@ void SongCanvas::CheckboxUpdated(Checkbox* checkbox, double time)
 void SongCanvas::OnClicked(float x, float y, bool right)
 {
    IDrawableModule::OnClicked(x, y, right);
+
+   const bool onLayers = y >= GetCanvasYOffset() && y < GetCanvasYOffset() + mCanvas->GetHeight();
+   if (!right && onLayers && x >= 0 && x < 4 + LayerGripWidth)
+   {
+      mDraggedLayer = GetLayerAt(y);
+      mLayerDropIndex = mDraggedLayer;
+      return;
+   }
+
    mRackGrid->OnClicked(x, y, right);
 
    //If there's mixers we may have to count on moving events over them.
@@ -1397,6 +1394,9 @@ bool SongCanvas::MouseMoved(float x, float y)
    mMeasureSliderHovered = mMeasureSlider->GetRect(true).contains(x, y);
 
    mRackGrid->MouseMoved(x, y);
+
+   if (mDraggedLayer != -1)
+      mLayerDropIndex = GetLayerAt(y);
    /* Uncomment this to easily check mixer compression
     * Press Shift and move your mouse around, it's handy!*/
    if (x >= 0 && x < mWidth && y >= 0 && y < mHeight)
@@ -1428,6 +1428,53 @@ void SongCanvas::MouseReleased()
 {
    IDrawableModule::MouseReleased();
    mRackGrid->MouseReleased();
+
+   if (mDraggedLayer != -1)
+   {
+      if (mLayerDropIndex != mDraggedLayer)
+         MoveLayerTo(mDraggedLayer, mLayerDropIndex);
+      mDraggedLayer = -1;
+      mLayerDropIndex = -1;
+   }
+}
+
+int SongCanvas::GetLayerAt(float y) const
+{
+   const int layerCount = static_cast<int>(seqLayers.size());
+   const float layerHeight = mCanvas->GetHeight() / layerCount;
+   const int layer = static_cast<int>(std::floor((y - mCanvas->GetPosition(true).y) / layerHeight));
+   return CLAMP(layer, 0, layerCount - 1);
+}
+
+void SongCanvas::DrawLayerGrips()
+{
+   ofPushStyle();
+   ofFill();
+
+   const float top = mCanvas->GetPosition(true).y;
+   const float layerHeight = mCanvas->GetHeight() / seqLayers.size();
+   for (int i = 0; i < static_cast<int>(seqLayers.size()); ++i)
+   {
+      if (i == mDraggedLayer)
+         ofSetColor(255, 200, 0);
+      else
+         ofSetColor(255, 255, 255, 110);
+
+      //Three short bars, vertically centred on the layer.
+      const float centre = top + (i + .5f) * layerHeight;
+      for (int bar = -1; bar <= 1; ++bar)
+         ofRect(5, centre + bar * 3 - .5f, 8, 1, 0);
+   }
+
+   //Show where the dragged layer will end up.
+   if (mDraggedLayer != -1 && mLayerDropIndex != mDraggedLayer)
+   {
+      const int edge = mLayerDropIndex > mDraggedLayer ? mLayerDropIndex + 1 : mLayerDropIndex;
+      ofSetColor(255, 200, 0);
+      ofRect(2, top + edge * layerHeight - 1, GetCanvasStartXOffset() + mCanvas->GetWidth() - 2, 2, 0);
+   }
+
+   ofPopStyle();
 }
 
 void SongCanvas::SetupCanvasElement(SongCanvasNote* element) const
