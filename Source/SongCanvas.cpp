@@ -85,8 +85,24 @@ SongCanvas::~SongCanvas()
 {
    mCanvas->SetListener(nullptr);
    TheTransport->RemoveAudioPoller(this);
+}
 
-   //TODO, it needs to do some REAL cleanup
+//Called when the module is deleted. The object stays around, so just stop everything that would keep calling it.
+void SongCanvas::Exit()
+{
+   {
+      ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
+      std::lock_guard lock(mAudioStateMutex);
+      mActiveElements.clear();
+      TheTransport->RemoveListener(this);
+      for (auto* rack : GetAllRackElements())
+      {
+         TheTransport->RemoveListener(rack);
+         if (auto* sampler = dynamic_cast<SongCanvasRackSampler*>(rack))
+            sampler->ClearStreams();
+      }
+   }
+   IDrawableModule::Exit();
 }
 
 void SongCanvas::CreateUIControls()
@@ -981,6 +997,7 @@ void SongCanvas::AddNewLayer(int index, SongCanvasLayer layer)
 }
 void SongCanvas::DeleteLayer(int index)
 {
+   ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
    std::lock_guard lock(mAudioStateMutex);
    int lIdx = seqLayers.size() - 1;
    MoveLayerTo(index, lIdx);
@@ -1552,6 +1569,8 @@ void SongCanvas::CanvasElementAdditionSuppressed(float posX, float posY)
 //Incoming event from a note bring removed from the base Canvas
 void SongCanvas::ElementRemoved(CanvasElement* element)
 {
+   //Exiting a clip can change other modules' controls, which must not deadlock against the audio thread.
+   ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
    std::lock_guard lock(mAudioStateMutex);
    SongCanvasNote* sElement = dynamic_cast<SongCanvasNote*>(element);
    if (mClipPitchTarget == sElement)

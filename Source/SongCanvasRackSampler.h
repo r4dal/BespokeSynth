@@ -18,7 +18,8 @@ class SongCanvasRackSampler : public SongCanvasAudioRackElement, public IFloatSl
 public:
    SongCanvasRackSampler(const std::string& partName, SongCanvas* songCanvas);
    ~SongCanvasRackSampler();
-   void KillAudio();
+   void KillAudio(); //Stops previews.
+   void ClearStreams(); //Stops all audio immediately.
    std::string GetFlowGridElementType() const override { return "partsampler"; };
    void CreateUIControls() override;
    static IDrawableModule* Create() { return new SongCanvasRackSampler("Part", nullptr); };
@@ -129,7 +130,6 @@ private:
    ClipStream* AllocateStream();
    void ReleaseStream(ClipStream& stream, double time, bool atClipEnd);
    void RenderStream(ClipStream& stream, double time, int bufferPos, float volume);
-   void ClearStreams();
 
    std::array<ClipStream, kMaxClipStreams> mStreams{};
    double mStreamMsPerBar{ -1 };

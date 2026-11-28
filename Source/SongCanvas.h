@@ -75,6 +75,7 @@ public:
    //Init
    void CreateUIControls() override;
    void Init() override;
+   void Exit() override;
 
    void SetEnabled(bool enabled) override { mEnabled = enabled; }
    bool IsEnabled() const override { return mEnabled; }
