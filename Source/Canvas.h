@@ -184,7 +184,8 @@ public:
    float mLoopStart{ 0 };
    float mLoopEnd;
 
-   float mMinimumSnappingInterval{ 64 };
+   //Snapping steps per measure applied while dragging without modifiers. 0 drags freely, like the original.
+   float mMinimumSnappingInterval{ 0 };
 
 private:
    void OnClicked(float x, float y, bool right) override;

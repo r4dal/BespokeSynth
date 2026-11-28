@@ -114,6 +114,7 @@ void SongCanvas::CreateUIControls()
    mCanvas->SetScrollZoomSpeed(5);
    mCanvas->SetElementPlacementHintSize(4);
    mCanvas->SetInvertDragSnapBehavior(true);
+   mCanvas->mMinimumSnappingInterval = 64;
    mCanvas->SetAllowElementPlacement(false);
    mCanvas->mViewEnd = mMeasureCount;
    mCanvas->mLoopEnd = mMeasureCount;

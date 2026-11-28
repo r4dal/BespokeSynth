@@ -382,7 +382,7 @@ bool Canvas::MouseMoved(float x, float y)
                      start = QuantizeToGrid(start);
                   else
                   {
-                     if (!freeRescale)
+                     if (!freeRescale && mMinimumSnappingInterval > 0)
                         start = QuantizeToGridMin(start);
                   }
                }
@@ -412,7 +412,7 @@ bool Canvas::MouseMoved(float x, float y)
                      end = QuantizeToGrid(end);
                   else
                   {
-                     if (!freeRescale)
+                     if (!freeRescale && mMinimumSnappingInterval > 0)
                         end = QuantizeToGridMin(end);
                   }
                }
