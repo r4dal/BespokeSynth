@@ -547,6 +547,7 @@ void SongCanvas::DrawModule()
    //In local mode the time is relative to the start of the canvas.
    const float timeAtCanvasStart = mLocalMode ? 0 : mMeasureStart;
    mMeasureSlider->SetExtents(timeAtCanvasStart + mCanvas->mViewStart, timeAtCanvasStart + mCanvas->mViewEnd);
+   mTransportSlider->SetExtents(timeAtCanvasStart, timeAtCanvasStart + mMeasureCount);
    //DrawTextNormal("measure", 4, 8);
    mTransportSlider->Draw();
    mResetButton->Draw();
@@ -1706,6 +1707,8 @@ void SongCanvas::OnTransportAdvanced(float amount)
    double lookaheadBufferMs = gBufferSizeMs * 2;
    double lookAheadTime;
    double extendedLookaheadTime = TheTransport->GetMeasureTime(gTime + gBufferSizeMs * 5);
+   const double previousTime = mTime;
+   const bool followsTransport = mLocalMode && mLocalSynced && mOnEndMeasure == enumOEMLoop;
    if (!mLocalMode || (mLocalMode && mLocalSynced && mOnEndMeasure == enumOEMLoop))
    {
       mTime = TheTransport->GetMeasureTime(gTime);
@@ -1782,18 +1785,40 @@ void SongCanvas::OnTransportAdvanced(float amount)
    }
    else //Local time Ops
    {
-      if (mOnEndMeasure == EnumOnEndMeasure::enumOEMLoop)
+      const double loopStart = mCanvas->mLoopStart;
+      const double loopEnd = mCanvas->mLoopEnd;
+      const double loopLength = loopEnd - loopStart;
+      const double canvasEnd = mCanvas->GetLength();
+
+      if (mOnEndMeasure == enumOEMLoop && loopLength > 0)
       {
-         lookAheadTime = mCanvas->mLoopStart + std::fmod(mTime - mCanvas->mLoopStart + amount * 2, mCanvas->mLoopEnd - mCanvas->mLoopStart);
-         mTime = mCanvas->mLoopStart + std::fmod(mTime - mCanvas->mLoopStart, mCanvas->mLoopEnd - mCanvas->mLoopStart);
-      }
-      else if (mOnEndMeasure == EnumOnEndMeasure::enumOEMStop)
-      {
-         if (mTime > mCanvas->mLoopEnd)
+         if (followsTransport)
          {
-            mTime = mCanvas->mLoopStart;
+            mTime = loopStart + std::fmod(mTime - loopStart, loopLength);
+         }
+         else if (previousTime < loopEnd && mTime >= loopEnd) //Playback reached the end of the loop.
+         {
+            mTime = loopStart + std::fmod(mTime - loopStart, loopLength);
+         }
+         else if (mTime >= canvasEnd) //Played to the end after being placed past the loop.
+         {
+            mTime = loopStart;
+         }
+         //Elsewhere, including after the loop, the playhead stays where it was put.
+
+         lookAheadTime = mTime + amount * 2;
+         if (mTime < loopEnd && lookAheadTime >= loopEnd)
+            lookAheadTime = loopStart + std::fmod(lookAheadTime - loopStart, loopLength);
+      }
+      else
+      {
+         if (mOnEndMeasure == enumOEMStop && !mLocalStopped &&
+             ((previousTime <= loopEnd && mTime > loopEnd) || mTime > canvasEnd))
+         {
+            mTime = loopStart;
             mLocalStopped = true;
          }
+         lookAheadTime = mTime + amount * 2;
       }
       mCanvasRelativeTime = lookAheadTime / mMeasureCount;
    }
@@ -2472,7 +2497,7 @@ bool SongCanvas::GetPlayheadMeasures(int sampleOffset, double& measures) const
 
    measures = mTime + offsetMs / TheTransport->MsPerBar();
    const double loopLength = mCanvas->mLoopEnd - mCanvas->mLoopStart;
-   if (mOnEndMeasure == enumOEMLoop && loopLength > 0 && measures >= mCanvas->mLoopEnd)
+   if (mOnEndMeasure == enumOEMLoop && loopLength > 0 && mTime < mCanvas->mLoopEnd && measures >= mCanvas->mLoopEnd)
       measures -= loopLength;
    return true;
 }
