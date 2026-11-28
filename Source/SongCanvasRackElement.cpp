@@ -474,7 +474,7 @@ void SongCanvasRackEnabler::SetColorIndex(int index)
 }
 void SongCanvasRackEnabler::AssignUnusedColor()
 {
-   std::array<int, kNumColors> useCount{ };
+   std::array<int, kNumColors> useCount{};
    for (auto* rack : mSongCanvas->GetAllRackElements())
    {
       auto* other = dynamic_cast<SongCanvasRackEnabler*>(rack);

@@ -64,7 +64,7 @@ public:
    void SetRackEnabled(bool enabled) override;
 
    void FloatSliderUpdated(FloatSlider* slider, float oldVal, double time) override { mMemVolume = slider->GetValue(); };
-   void IntSliderUpdated(IntSlider* slider, int oldVal, double time) override { };
+   void IntSliderUpdated(IntSlider* slider, int oldVal, double time) override {};
 
    DrawAudioBufferSettings mDrawAudioBufferSettings;
 
@@ -129,7 +129,7 @@ private:
    void RenderStream(ClipStream& stream, double time, int bufferPos, float volume);
    void ClearStreams();
 
-   std::array<ClipStream, kMaxClipStreams> mStreams{ };
+   std::array<ClipStream, kMaxClipStreams> mStreams{};
    double mStreamMsPerBar{ -1 };
 
    Sample* mSample{ nullptr };
@@ -161,7 +161,7 @@ private:
    ChannelBuffer mWriteBuffer;
    int mSamplesPlaying{ 0 };
    PolyphonyMgr mPolyMgr;
-   SampleVoiceParams mVoiceParams{ };
+   SampleVoiceParams mVoiceParams{};
    float mSampleDisplayNameWidth{ 0 };
    const float mSampleDisplayNameWidthDefault{ 55 };
 };

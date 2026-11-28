@@ -50,7 +50,7 @@ class CanvasElement
 {
 public:
    CanvasElement(Canvas* canvas, int col, int row, float offset, float length);
-   virtual ~CanvasElement() { }
+   virtual ~CanvasElement() {}
    void Draw(ofVec2f offset);
    void DrawOffscreen();
    void SetHighlight(bool highlight) { mHighlighted = highlight; }

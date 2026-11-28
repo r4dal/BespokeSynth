@@ -291,7 +291,7 @@ private:
    Canvas* mCanvas{ nullptr };
    FloatSlider* mMeasureSlider{ nullptr };
    FloatSlider* mTransportSlider{ nullptr };
-   std::vector<ofColor> mRowColors{ };
+   std::vector<ofColor> mRowColors{};
    ClickButton* mResetButton{ nullptr };
    ClickButton* mPlayPauseButton{ nullptr };
    ClickButton* mSyncButton{ nullptr };
@@ -401,15 +401,15 @@ private:
    std::vector<SongCanvasNote*> mCanvasChunkList[201];
    int mChunkAmount{ 10 };
 
-   std::vector<SongCanvasNote*> mActiveElements{ };
+   std::vector<SongCanvasNote*> mActiveElements{};
 
-   std::array<TextEntry*, MaxLayers> mLayerNameTextbox = { };
-   std::array<Checkbox*, MaxLayers> mLayerEnableCheckbox = { };
-   std::array<ClickButton*, MaxLayers> mLayerSettingsButton = { };
+   std::array<TextEntry*, MaxLayers> mLayerNameTextbox = {};
+   std::array<Checkbox*, MaxLayers> mLayerEnableCheckbox = {};
+   std::array<ClickButton*, MaxLayers> mLayerSettingsButton = {};
 
-   std::vector<SongCanvasLayer> seqLayers{ };
-   std::vector<SongCanvasLayer> layerBuffer{ }; //The reason for this is clumsy <>3
-   std::vector<SongCanvasNote*> mPostCanvasDrawRequests{ };
+   std::vector<SongCanvasLayer> seqLayers{};
+   std::vector<SongCanvasLayer> layerBuffer{}; //The reason for this is clumsy <>3
+   std::vector<SongCanvasNote*> mPostCanvasDrawRequests{};
 
    ClickButton* mRackAddNewButton{ nullptr };
 
@@ -488,21 +488,21 @@ private:
    float mMixerDrawCompression{ 1.0f }; //0, width 0, 1
    double mLastMsPerBar = -1;
    int mLoadingRev{ 0 };
-   std::vector<SongCanvasNote*> mAudioNotes{ };
+   std::vector<SongCanvasNote*> mAudioNotes{};
    SongCanvasNote* mLastClickedNote{ nullptr };
    double mLastClickedNoteTime = 0;
 
    bool mResetNextBuffer{ false };
    bool mLoopQueued{ false };
 
-   std::vector<SongCanvasMixer*> mMixers{ };
-   std::vector<SongCanvasAudioRackElement*> mAudioRacks{ };
+   std::vector<SongCanvasMixer*> mMixers{};
+   std::vector<SongCanvasAudioRackElement*> mAudioRacks{};
 
    mutable std::recursive_mutex mAudioStateMutex;
 
    //Need to destroy a multithreaded object, dump it here!
-   std::vector<SongCanvasMixer*> mMixerDisposalQueue{ };
-   std::vector<SongCanvasRackElement*> mRackDisposalQueue{ }; //
+   std::vector<SongCanvasMixer*> mMixerDisposalQueue{};
+   std::vector<SongCanvasRackElement*> mRackDisposalQueue{}; //
 
    //Expert variables (Unused)
    bool expertPanelEnabled{ false };

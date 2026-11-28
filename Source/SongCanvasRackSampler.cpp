@@ -315,7 +315,7 @@ void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
    const double fileRate = mSample->GetOriginalSampleRate();
 
    //Gather the clips of this rack that can currently be heard.
-   std::array<SongCanvasNoteSampler*, kMaxClipsPerBuffer> clips{ };
+   std::array<SongCanvasNoteSampler*, kMaxClipsPerBuffer> clips{};
    int numClips = 0;
    double firstMeasure = 0;
    double lastMeasure = 0;
