@@ -15,10 +15,13 @@
 #include "ModuleContainer.h"
 #include "Minimap.h"
 #include "LockFreeQueue.h"
+#include "SaveTarget.h"
 #include <thread>
 
 #ifdef BESPOKE_LINUX
 #include <climits>
+
+#include <atomic>
 #endif
 
 namespace juce
@@ -41,6 +44,8 @@ class Sample;
 class PatchCable;
 class MidiController;
 class QuickSpawnMenu;
+class TouchInterfacePanel;
+class ITouchListener;
 class ADSRDisplay;
 class UserPrefsEditor;
 class Minimap;
@@ -109,6 +114,18 @@ public:
    void MouseReleased(int x, int y, int button, const juce::MouseInputSource& source);
    void MouseScrolled(float xScroll, float yScroll, bool isSmoothScroll, bool isInvertedScroll, bool canZoomCanvas);
    void MouseMagnify(int x, int y, float scaleFactor, const juce::MouseInputSource& source);
+   bool IsTouchNavigationMode() const { return mTouchInteractionMode == TouchInteractionMode::PanZoom; }
+   bool IsInterfaceMode() const { return mTouchInteractionMode == TouchInteractionMode::Interface && !IsTouchInterfacePanelZoomed(); } //acts like click mode while zoomed
+   bool IsTouchInterfacePanelShowing() const; //false while it's zoomed, since it isn't covering the canvas
+   bool IsTouchInterfacePanelZoomed() const;
+   void CancelInterfaceTap() { mInterfaceTapModule = nullptr; }
+   bool IsRepatchMode() const { return mTouchInteractionMode == TouchInteractionMode::Repatch; }
+   void SetResamplingDeviceSampleRate(int rate) { mResamplingDeviceSampleRate = rate; } //0 when not resampling. may be called from the audio thread
+   int GetResamplingDeviceSampleRate() const { return mResamplingDeviceSampleRate; }
+   void SetTouchInteractionMode(TouchInteractionMode mode) { mTouchInteractionMode = mode; }
+   TouchInteractionMode GetTouchInteractionMode() const { return mTouchInteractionMode; }
+   void SetShowTouchTooltips(bool show) { mShowTouchTooltips = show; }
+   bool ShouldTouchAlwaysClick(int x, int y);
    void FilesDropped(std::vector<std::string> files, int x, int y);
 
    void AddExtraPoller(IPollable* poller);
@@ -148,6 +165,14 @@ public:
    void PushModalFocusItem(IDrawableModule* item);
    void PopModalFocusItem();
    IDrawableModule* GetTopModalFocusItem() const;
+
+   void AddTouchListener(ITouchListener* listener); //the most recently added listener gets the first chance to claim a touch
+   void RemoveTouchListener(ITouchListener* listener);
+   //these return true if the touch belongs to a listener, and shouldn't be handled any other way
+   bool TouchPressed(int touchId, float screenX, float screenY);
+   bool TouchMoved(int touchId, float screenX, float screenY);
+   bool TouchReleased(int touchId);
+
    std::vector<IDrawableModule*> GetModalFocusItemStack() const { return mModalFocusItemStack; }
    bool IsModalFocusItem(IDrawableModule* item) const;
 
@@ -171,6 +196,8 @@ public:
 
    float GetRawMouseX() { return mMousePos.x; }
    float GetRawMouseY() { return mMousePos.y; }
+   float GetScreenSpaceMouseX(ModuleContainer* context, float rawX = FLT_MAX);
+   float GetScreenSpaceMouseY(ModuleContainer* context, float rawY = FLT_MAX);
    float GetMouseX(ModuleContainer* context, float rawX = FLT_MAX);
    float GetMouseY(ModuleContainer* context, float rawY = FLT_MAX);
    void SetMousePosition(ModuleContainer* context, float x, float y);
@@ -227,6 +254,7 @@ public:
    IDrawableModule* GetLastClickedModule() const;
    EffectFactory* GetEffectFactory() { return &mEffectFactory; }
    const std::vector<IDrawableModule*>& GetGroupSelectedModules() const { return mGroupSelectedModules; }
+   void DeleteGroupSelectedModules();
    void SetGroupSelectedModules(std::list<IDrawableModule*> modules);
    bool ShouldAccentuateActiveModules() const;
    bool ShouldDimModule(IDrawableModule* module);
@@ -288,12 +316,15 @@ public:
    static void DumpStats(bool isCrash, void* crashContext);
 
    void SaveLayout(std::string jsonFile = "", bool makeDefaultLayout = true);
+   void SaveLayout(const SaveTarget& target, bool makeDefaultLayout = true);
    ofxJSONElement GetLayout();
    void SaveLayoutAsPopup();
    void SaveOutput();
    void LoadState(std::string file);
+   void LoadState(const SaveTarget& target);
    static void LoadStateHeader(FileStreamIn& in, unsigned char*& screenshotData, int& screenshotSize, std::string& jsonLayoutString);
    void SetStartupSaveStateFile(std::string bskPath);
+   void OpenSaveStateFile(std::string bskPath); //loads now if we're running, or at startup if we're not yet
    void SaveCurrentState();
    void SaveStatePopup();
    void LoadStatePopup();
@@ -301,14 +332,16 @@ public:
    QuickSpawnMenu* GetQuickSpawn() { return mQuickSpawn; }
    std::string GetLastSavePath() { return mCurrentSaveStatePath; }
    RollingBuffer* GetGlobalRecordBuffer() const { return mGlobalRecordBuffer; }
+   void ResetLayout();
 
    UserPrefsEditor* GetUserPrefsEditor() { return mUserPrefsEditor; }
    juce::Component* GetFileChooserParent() const;
 
-   const juce::String& GetTextFromClipboard() const;
+   const juce::String& GetTextFromClipboard();
    void CopyTextToClipboard(const juce::String& text);
 
    void SetFatalError(std::string error);
+   bool HasFatalError() const { return mFatalError != ""; }
 
    static bool sShouldAutosave;
    static float sBackgroundLissajousR;
@@ -325,8 +358,8 @@ public:
 
 private:
    void SaveState(std::string file, bool autosave);
+   void SaveState(const SaveTarget& target, bool autosave);
    void CompleteQueuedSaveState();
-   void ResetLayout();
    void ReconnectMidiDevices();
    void DrawConsole();
    void CheckClick(IDrawableModule* clickedModule, float x, float y, bool rightButton);
@@ -340,14 +373,14 @@ private:
    bool FindCircularDependencySearch(std::list<IAudioSource*> chain, IAudioSource* searchFrom);
    void ClearCircularDependencyMarkers();
    bool IsCurrentSaveStateATemplate() const;
-   void AddRecentFile(std::string file, bool saved);
+   void AddRecentFile(const SaveTarget& target, bool saved);
 
    void ReadClipboardTextFromSystem();
 
    struct QueuedSaveStateInfo
    {
       bool mQueued{ false };
-      std::string mFile{};
+      SaveTarget mTarget{};
       bool mAutosave{ false };
       bool mWaitingForScreenshot{ true };
    };
@@ -370,6 +403,11 @@ private:
    ofVec2f mLastMoveMouseScreenPos;
    ofVec2f mLastMouseDragPos;
    bool mIsMousePanning{ false };
+   std::atomic<int> mResamplingDeviceSampleRate{ 0 };
+   std::atomic<bool> mShowTouchTooltips{ false }; //there's no hover on a touchscreen, so on iOS tooltips only show while inspecting with a finger
+   TouchInteractionMode mTouchInteractionMode{ TouchInteractionMode::Click }; //pan/zoom: touches on the canvas pan and pinch-zoom instead of clicking. repatch: cable sources get bigger to be easier to grab. interface: tapping a module opens a panel of its controls
+   IDrawableModule* mInterfaceTapModule{ nullptr }; //module that was pressed in interface mode, its panel opens if this turns out to be a tap rather than a drag
+   ofVec2f mInterfaceTapPos;
    std::array<bool, 5> mIsMouseButtonHeld{ false };
    struct SpaceMouseInfo
    {
@@ -390,6 +428,9 @@ private:
 
    LocationZoomer mZoomer;
    QuickSpawnMenu* mQuickSpawn{ nullptr };
+   TouchInterfacePanel* mTouchInterfacePanel{ nullptr };
+   std::vector<ITouchListener*> mTouchListeners;
+   std::map<int, ITouchListener*> mClaimedTouches; //touch id -> the listener it belongs to, null if that listener is gone
    std::unique_ptr<Minimap> mMinimap{ nullptr };
    UserPrefsEditor* mUserPrefsEditor{ nullptr };
    WelcomeScreen* mWelcomeScreen{ nullptr };
@@ -437,7 +478,9 @@ private:
    std::string mLoadedLayoutPath;
    bool mWantReloadInitialLayout{ false };
    std::string mCurrentSaveStatePath;
+   SaveTarget mCurrentSaveTarget; //how we last saved, which may be the only way to write to mCurrentSaveStatePath again
    std::string mStartupSaveStateFile;
+   std::string mPendingSaveStateFile; //opened while running, loaded on the next poll
 
    Sample* mHeldSample{ nullptr };
 
@@ -498,6 +541,7 @@ private:
    std::unique_ptr<juce::KnownPluginList> mKnownPluginList;
 
    NVGLUframebuffer* mScreenshotFrameBuffer{ nullptr };
+   int mScreenshotFrameBufferContextGeneration{ -1 }; //see gNanoVGContextGeneration
    unsigned char* mScreenshotPixels{ nullptr };
 
    ofxJSONElement mWorkspaceData;

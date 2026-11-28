@@ -29,6 +29,7 @@
 #include "ofxJSONElement.h"
 #include "Tunings.h"
 #include "libMTSClient.h"
+#include "UserPrefs.h"
 
 #include "juce_gui_basics/juce_gui_basics.h"
 
@@ -573,10 +574,9 @@ void Scale::Poll()
          std::string prompt = "Load ";
          prompt += (button == mLoadSCLButton) ? "SCL" : "KBM";
          std::string pat = (button == mLoadSCLButton) ? "*.scl;*.SCL" : "*.kbm;*.KBM";
-         juce::FileChooser chooser(prompt, juce::File(""), pat, true, false, TheSynth->GetFileChooserParent());
-         if (chooser.browseForFileToOpen())
+         auto onChosen = [this, button](const juce::FileChooser& chooser)
          {
-            auto file = chooser.getResult();
+            auto file = GetChosenFileForReading(chooser);
             std::cout << file.getFullPathName().toStdString() << std::endl;
             if (button == mLoadSCLButton)
             {
@@ -587,7 +587,8 @@ void Scale::Poll()
                mKbmContents = file.loadFileAsString().toStdString();
             }
             UpdateTuningTable();
-         }
+         };
+         BrowseForFileToOpen(prompt, juce::File(""), pat, onChosen);
       }
    }
 }

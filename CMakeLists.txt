@@ -3,6 +3,19 @@ cmake_policy(SET CMP0091 NEW)
 
 # Global build parameters. Optional features are configurable via additional
 # BESPOKE_* variables defined in their respective subdirs.
+set(BESPOKE_IOS FALSE)
+set(BESPOKE_ANDROID FALSE)
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(BESPOKE_IOS TRUE)
+    set(BESPOKE_DESKTOP FALSE)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
+    # configured by gradle (scripts/android), not directly
+    set(BESPOKE_ANDROID TRUE)
+    set(BESPOKE_DESKTOP FALSE)
+else()
+    set(BESPOKE_DESKTOP TRUE)
+endif()
+
 option(BESPOKE_NIGHTLY "Automated build from github" OFF)
 option(BESPOKE_PORTABLE "Create a self-contained build that ships all dependencies" OFF)
 set(BESPOKE_JUCE_LOCATION "${CMAKE_SOURCE_DIR}/libs/JUCE" CACHE STRING "Path to JUCE library source tree")
@@ -18,6 +31,14 @@ option(BESPOKE_SYSTEM_TUNING_LIBRARY "Use system installation of tuning-library"
 option(BESPOKE_SYSTEM_ABLETONLINK "Use system installation of abletonlink" OFF)
 option(BESPOKE_SYSTEM_READERWRITERQUEUE "Use system installation of readerwriterqueue" OFF)
 option(BESPOKE_USE_ASAN "Build with ASAN" OFF)
+option(BESPOKE_ENABLE_PYTHON "Embed Python for the script module. When off, script modules load but don't run." ${BESPOKE_DESKTOP})
+# on iOS only AUv3 (and Apple's built-in AUs) can be hosted, so VST/VST3/LV2 stay desktop only
+option(BESPOKE_ENABLE_PLUGIN_HOSTING "Enable hosting VST/VST3/LV2/AU plugins (AU only on iOS)" ON)
+if(BESPOKE_ENABLE_PLUGIN_HOSTING AND BESPOKE_DESKTOP)
+    set(BESPOKE_HOST_DESKTOP_PLUGIN_FORMATS TRUE)
+else()
+    set(BESPOKE_HOST_DESKTOP_PLUGIN_FORMATS FALSE)
+endif()
 
 # Global CMake options
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # clangd/LSP support
@@ -25,11 +46,30 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" PROPERTY VS_STARTUP_PROJECT BespokeSynth)
-set(CMAKE_OSX_DEPLOYMENT_TARGET 10.13 CACHE STRING "Minimum macOS version")
+if(BESPOKE_IOS)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "Minimum iOS version")
+else()
+    set(CMAKE_OSX_DEPLOYMENT_TARGET 10.13 CACHE STRING "Minimum macOS version")
+endif()
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "" FORCE)
 endif ()
+
+# use ccache for faster rebuilds when it's installed (only affects Makefile/Ninja generators).
+# an explicitly set CMAKE_<LANG>_COMPILER_LAUNCHER takes priority.
+option(BESPOKE_USE_CCACHE "Use ccache to speed up rebuilds, if it is installed" ON)
+if(BESPOKE_USE_CCACHE)
+    find_program(BESPOKE_CCACHE_PROGRAM ccache)
+    if(BESPOKE_CCACHE_PROGRAM)
+        foreach(lang C CXX)
+            if(NOT CMAKE_${lang}_COMPILER_LAUNCHER)
+                set(CMAKE_${lang}_COMPILER_LAUNCHER "${BESPOKE_CCACHE_PROGRAM}")
+            endif()
+        endforeach()
+        message(STATUS "Using ccache: ${BESPOKE_CCACHE_PROGRAM}")
+    endif()
+endif()
 
 project(BespokeSynth VERSION 1.3.0 LANGUAGES C CXX ASM)
 
@@ -74,17 +114,31 @@ if(BESPOKE_PORTABLE)
     endif()
 endif()
 
-if(BESPOKE_PYTHON_ROOT)
-    set(Python_ROOT "${BESPOKE_PYTHON_ROOT}")
-    message(STATUS "Overriding Python_ROOT to ${Python_ROOT}")
+if(BESPOKE_ENABLE_PYTHON)
+    if(BESPOKE_PYTHON_ROOT)
+        set(Python_ROOT "${BESPOKE_PYTHON_ROOT}")
+        message(STATUS "Overriding Python_ROOT to ${Python_ROOT}")
+    endif()
+    find_package (Python 3.6 COMPONENTS Interpreter Development REQUIRED)
+    message(STATUS "Python version: ${Python_VERSION}")
+    message(STATUS "Python executable: ${Python_EXECUTABLE}")
+    message(STATUS "Python library: ${Python_LIBRARIES}")
+else()
+    message(STATUS "Python support disabled")
 endif()
-find_package (Python 3.6 COMPONENTS Interpreter Development REQUIRED)
-message(STATUS "Python version: ${Python_VERSION}")
-message(STATUS "Python executable: ${Python_EXECUTABLE}")
-message(STATUS "Python library: ${Python_LIBRARIES}")
+
+if(NOT BESPOKE_ENABLE_PLUGIN_HOSTING)
+    message(STATUS "Plugin hosting disabled")
+endif()
 
 if(NOT BESPOKE_SYSTEM_JUCE)
   message(STATUS "Using JUCE from ${BESPOKE_JUCE_LOCATION}")
+  if(APPLE AND NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
+    # JUCE builds its juceaide helper in a separate host configure that doesn't inherit our
+    # deployment target. Without one, newer SDKs target the current macOS, where JUCE 7 uses
+    # APIs that are obsoleted (a hard error) rather than just deprecated.
+    set(ENV{MACOSX_DEPLOYMENT_TARGET} 10.13)
+  endif()
   add_subdirectory(${BESPOKE_JUCE_LOCATION} ${CMAKE_BINARY_DIR}/JUCE EXCLUDE_FROM_ALL)
 else()
   message(STATUS "Using system provided JUCE")

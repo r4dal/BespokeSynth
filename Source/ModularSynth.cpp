@@ -24,6 +24,8 @@
 #include "PatchCable.h"
 #include "ADSRDisplay.h"
 #include "QuickSpawnMenu.h"
+#include "TouchInterfacePanel.h"
+#include "ITouchListener.h"
 #include "AudioToCV.h"
 #include "ScriptModule.h"
 #include "DrumPlayer.h"
@@ -250,6 +252,10 @@ void ModularSynth::Setup(juce::AudioDeviceManager* globalAudioDeviceManager, juc
 
    mGlobalRecordBuffer = new RollingBuffer(UserPrefs.record_buffer_length_minutes.Get() * 60 * gSampleRate);
    mGlobalRecordBuffer->SetNumChannels(2);
+   //channels are allocated (and zeroed) when they're first used, which would otherwise be in the first audio
+   //callback. at the default length that's hundreds of MB, so do it now, before the audio device starts
+   for (int ch = 0; ch < mGlobalRecordBuffer->GetRawBuffer()->NumActiveChannels(); ++ch)
+      mGlobalRecordBuffer->GetRawBuffer()->GetChannel(ch);
 
    juce::File(ofToDataPath("savestate")).createDirectory();
    juce::File(ofToDataPath("savestate/autosave")).createDirectory();
@@ -291,8 +297,6 @@ void ModularSynth::Setup(juce::AudioDeviceManager* globalAudioDeviceManager, juc
       sBackgroundLissajousB = 0.0f;
    }
 
-   ResetLayout();
-
    mConsoleListener = new ConsoleListener();
    mConsoleEntry = new TextEntry(mConsoleListener, "console", 0, 20, 50, mConsoleText);
    mConsoleEntry->SetRequireEnter(true);
@@ -306,11 +310,13 @@ void ModularSynth::LoadResources()
       mFatalError = "couldn't load font from " + gFont.GetFontPath() + "\nmaybe bespoke can't find your resources directory?";
 }
 
+//adds buffers up to the given counts. this can be called again if the device opens more channels later (on android,
+//the input is opened once the user allows microphone access), but not while the audio callback is running
 void ModularSynth::InitIOBuffers(int inputChannelCount, int outputChannelCount)
 {
-   for (int i = 0; i < inputChannelCount; ++i)
+   while ((int)mInputBuffers.size() < inputChannelCount)
       mInputBuffers.push_back(new float[gBufferSize]);
-   for (int i = 0; i < outputChannelCount; ++i)
+   while ((int)mOutputBuffers.size() < outputChannelCount)
       mOutputBuffers.push_back(new float[gBufferSize]);
 }
 
@@ -348,14 +354,19 @@ void ModularSynth::Poll()
    if (mQueuedSaveStateInfo.mQueued && !mQueuedSaveStateInfo.mWaitingForScreenshot)
       CompleteQueuedSaveState();
 
-   if (mFatalError == "")
+   if (!HasFatalError())
    {
       if (!mInitialized && sFrameCount > 3) //let some frames render before blocking for a load
       {
          mUserPrefsEditor->CreatePrefsFileIfNonexistent();
 
          if (!mStartupSaveStateFile.empty())
+         {
+            //allow paths relative to the data folder, since its absolute path isn't easily known on iOS
+            if (!juce::File::isAbsolutePath(mStartupSaveStateFile))
+               mStartupSaveStateFile = ofToDataPath(mStartupSaveStateFile);
             LoadState(mStartupSaveStateFile);
+         }
          else
             LoadLayoutFromFile(ofToDataPath(UserPrefs.layout.Get()));
          mInitialized = true;
@@ -382,6 +393,13 @@ void ModularSynth::Poll()
    {
       mShowLoadStatePopup = false;
       LoadStatePopupImp();
+   }
+
+   if (!mPendingSaveStateFile.empty())
+   {
+      std::string file = std::move(mPendingSaveStateFile);
+      mPendingSaveStateFile.clear();
+      LoadState(file);
    }
 
    if (mScheduledEnvelopeEditorSpawnDisplay != nullptr)
@@ -490,26 +508,64 @@ bool SortPointsByY(ofVec2f a, ofVec2f b)
    return a.y < b.y;
 }
 
+// how this function's math works: https://www.desmos.com/calculator/nnoypjy1wk
 void ModularSynth::ZoomView(float zoomAmount, bool fromMouse)
 {
+   if (IsTouchInterfacePanelZoomed()) //stay focused on the module
+      return;
+
+   // pick a point and scale the four corners of the screen relative to it by moving DrawOffset and scaling
    float oldDrawScale = gDrawScale;
-   gDrawScale *= 1 + zoomAmount;
-   float minZoom = .1f;
-   float maxZoom = 8;
-   gDrawScale = ofClamp(gDrawScale, minZoom, maxZoom);
-   zoomAmount = (gDrawScale - oldDrawScale) / oldDrawScale; //find actual adjusted amount
-   ofVec2f zoomCenter;
+
+   // The upper-left corner of the screen in canvas space
+   ofVec2f screenOrigin_CanvasSpace_OldScale = -GetDrawOffset();
+
+   // screen-space vector from (0,0) to the center of the zoom (in the old scale)
+   ofVec2f zoomCenter_Vec;
    if (fromMouse)
-      zoomCenter = ofVec2f(GetMouseX(&mModuleContainer), GetMouseY(&mModuleContainer)) + GetDrawOffset();
+   {
+      // mouse position in canvas space
+      //
+      // mouse position (on screen)
+      // -> scaled by zoom (/ oldDrawScale)
+      ofVec2f mousePositionScreenSpace_Vec = ofVec2f(GetScreenSpaceMouseX(&mModuleContainer), GetScreenSpaceMouseY(&mModuleContainer));
+      zoomCenter_Vec = mousePositionScreenSpace_Vec / oldDrawScale;
+   }
    else
-      zoomCenter = ofVec2f(ofGetWidth() / gDrawScale * .5f, ofGetHeight() / gDrawScale * .5f);
-   GetDrawOffset() -= zoomCenter * zoomAmount;
+      // center of the screen in canvas space
+      //
+      // screenspace w/h (ofGetWidth, ofGetHeight)
+      // -> scaled by zoom (/ oldDrawScale)
+      // -> center point (* 0.5f)
+      zoomCenter_Vec = ofVec2f(ofGetWidth(), ofGetHeight()) / oldDrawScale * .5f;
+
+   // scale
+   {
+      // change to new zoom amount
+      gDrawScale *= 1 + zoomAmount;
+      float minZoom = .1f;
+      float maxZoom = 8;
+      gDrawScale = ofClamp(gDrawScale, minZoom, maxZoom);
+   }
+
+   // move draw offset by the amount the vector changed after scaling so the zoom center stays in the same place
+   { // (zc * (os/ns)) - (zc + so)
+      // convert vector from old scale to new scale
+      ofVec2f zoomCenter_Vec_NewScale = zoomCenter_Vec * (oldDrawScale / gDrawScale);
+
+      // offset the canvas by the difference between the vectors so that the point stays in the same place
+      GetDrawOffset() = zoomCenter_Vec_NewScale - (zoomCenter_Vec + screenOrigin_CanvasSpace_OldScale);
+   }
+
    mZoomer.CancelMovement();
    mHideTooltipsUntilMouseMove = true;
 }
 
 void ModularSynth::SetZoomLevel(float zoomLevel)
 {
+   if (IsTouchInterfacePanelZoomed()) //stay focused on the module
+      return;
+
    float oldDrawScale = gDrawScale;
    gDrawScale = zoomLevel;
    float zoomAmount = (gDrawScale - oldDrawScale) / oldDrawScale;
@@ -521,12 +577,18 @@ void ModularSynth::SetZoomLevel(float zoomLevel)
 
 void ModularSynth::PanView(float x, float y)
 {
+   if (IsTouchInterfacePanelZoomed()) //stay focused on the module
+      return;
+
    GetDrawOffset() += ofVec2f(x, y) / gDrawScale;
    mHideTooltipsUntilMouseMove = true;
 }
 
 void ModularSynth::PanTo(float x, float y)
 {
+   if (IsTouchInterfacePanelZoomed()) //stay focused on the module
+      return;
+
    SetDrawOffset(ofVec2f(ofGetWidth() / gDrawScale / 2 - x, ofGetHeight() / gDrawScale / 2 - y));
    mHideTooltipsUntilMouseMove = true;
 }
@@ -543,7 +605,7 @@ void ModularSynth::Draw()
    mModuleContainer.SetDrawScale(gDrawScale);
    mDrawRect.set(-GetDrawOffset().x, -GetDrawOffset().y, ofGetWidth() / gDrawScale, ofGetHeight() / gDrawScale);
 
-   if (mFatalError != "")
+   if (HasFatalError())
    {
       ofSetColor(255, 255, 255, 255);
       DrawFallbackText(("bespoke " + GetBuildInfoString()).c_str(), 100, 50);
@@ -565,14 +627,14 @@ void ModularSynth::Draw()
    if (UserPrefs.draw_background_lissajous.Get())
       DrawLissajous(mGlobalRecordBuffer, 0, 0, ofGetWidth(), ofGetHeight(), sBackgroundLissajousR, sBackgroundLissajousG, sBackgroundLissajousB, UserPrefs.background_lissajous_autocorrelate.Get());
 
-   if (gTime == 1 && mFatalError == "")
+   if (gTime == 1 && !HasFatalError())
    {
       std::string loading("Bespoke is initializing audio...");
       DrawTextNormal(loading, ofGetWidth() / 2 - GetStringWidth(loading, 28) / 2, ofGetHeight() / 2 - 6, 28);
       return;
    }
 
-   if (!mInitialized && mFatalError == "")
+   if (!mInitialized && !HasFatalError())
    {
       std::string loading("Bespoke is loading...");
       DrawTextNormal(loading, ofGetWidth() / 2 - GetStringWidth(loading, 28) / 2, ofGetHeight() / 2 - 6, 28);
@@ -614,6 +676,9 @@ void ModularSynth::Draw()
    TheSaveDataPanel->UpdatePosition();
 
    mModuleContainer.DrawContents();
+
+   if (mTouchInterfacePanel != nullptr)
+      mTouchInterfacePanel->DrawModuleHighlight();
 
    IClickable* dropTarget = nullptr;
    if (PatchCable::sActivePatchCable != nullptr)
@@ -746,6 +811,9 @@ void ModularSynth::Draw()
       tooltipContainer = &mModuleContainer;
    }
    else if (HelpDisplay::sShowTooltips &&
+#if BESPOKE_MOBILE
+            mShowTouchTooltips &&
+#endif
             !mHideTooltipsUntilMouseMove &&
             !IUIControl::WasLastHoverSetManually() &&
             mGroupSelectContext == nullptr &&
@@ -945,12 +1013,21 @@ void ModularSynth::PostRender()
 
    if (mQueuedSaveStateInfo.mQueued && mQueuedSaveStateInfo.mWaitingForScreenshot)
    {
+      if (mScreenshotFrameBuffer != nullptr && mScreenshotFrameBufferContextGeneration != gNanoVGContextGeneration)
+      {
+         //its GL objects went away with the old context, so just free the struct
+         free(mScreenshotFrameBuffer);
+         mScreenshotFrameBuffer = nullptr;
+      }
+
       if (mScreenshotFrameBuffer == nullptr)
       {
          mScreenshotFrameBuffer = nvgluCreateFramebuffer(gNanoVGRenderContexts[(int)NanoVGRenderContext::Screenshot], WelcomeScreen::kScreenshotWidth, WelcomeScreen::kScreenshotHeight, 0);
          assert(mScreenshotFrameBuffer);
+         mScreenshotFrameBufferContextGeneration = gNanoVGContextGeneration;
 
-         mScreenshotPixels = new unsigned char[WelcomeScreen::kScreenshotWidth * WelcomeScreen::kScreenshotHeight * 3];
+         if (mScreenshotPixels == nullptr)
+            mScreenshotPixels = new unsigned char[WelcomeScreen::kScreenshotWidth * WelcomeScreen::kScreenshotHeight * 3];
       }
 
       if (mScreenshotFrameBuffer != nullptr)
@@ -1008,7 +1085,14 @@ void ModularSynth::PostRender()
 
          glFinish();
          glReadBuffer(GL_COLOR_ATTACHMENT0);
-         glReadPixels(0, 0, winWidth, winHeight, GL_RGB, GL_UNSIGNED_BYTE, mScreenshotPixels);
+         //GLES only guarantees that reading RGBA works, so read that and drop the alpha
+         std::vector<unsigned char> rgbaPixels(winWidth * winHeight * 4);
+         glReadPixels(0, 0, winWidth, winHeight, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels.data());
+         for (int i = 0; i < winWidth * winHeight; ++i)
+         {
+            for (int channel = 0; channel < 3; ++channel)
+               mScreenshotPixels[i * 3 + channel] = rgbaPixels[i * 4 + channel];
+         }
 
          nvgluBindFramebuffer(nullptr);
 
@@ -1124,7 +1208,9 @@ void ModularSynth::Exit()
 
 void ModularSynth::Focus()
 {
+#if !BESPOKE_MOBILE //iOS shows a permission prompt when an app reads the clipboard, so there it waits for an actual paste
    ReadClipboardTextFromSystem();
+#endif
 }
 
 IDrawableModule* ModularSynth::GetLastClickedModule() const
@@ -1172,9 +1258,9 @@ void ModularSynth::KeyPressed(int key, bool isRepeat)
       }
       else if (key == '\\')
       {
-         gHoveredUIControl->ResetToOriginal();
+         gHoveredUIControl->ResetToDefault();
       }
-      else if ((toupper(key) == 'C' || toupper(key) == 'X') && GetKeyModifiers() == kModifier_Command)
+      else if ((KeyToUpper(key) == 'C' || KeyToUpper(key) == 'X') && GetKeyModifiers() == kModifier_Command)
       {
          TheSynth->CopyTextToClipboard(ofToString(gHoveredUIControl->GetValue()));
       }
@@ -1210,11 +1296,7 @@ void ModularSynth::KeyPressed(int key, bool isRepeat)
    key = KeyToLower(key); //now convert to lowercase because everything else just cares about keys as buttons (unmodified by shift)
 
    if ((key == juce::KeyPress::backspaceKey || key == juce::KeyPress::deleteKey) && !isRepeat)
-   {
-      for (auto module : mGroupSelectedModules)
-         module->GetOwningContainer()->DeleteModule(module);
-      mGroupSelectedModules.clear();
-   }
+      DeleteGroupSelectedModules();
 
    if (key == KeyPress::F2Key && !isRepeat)
    {
@@ -1330,14 +1412,24 @@ void ModularSynth::KeyReleased(int key)
    mModuleContainer.KeyReleased(key);
 }
 
+float ModularSynth::GetScreenSpaceMouseX(ModuleContainer* context, float rawX /*= FLT_MAX*/)
+{
+   return ((rawX == FLT_MAX ? mMousePos.x : rawX) + UserPrefs.mouse_offset_x.Get());
+}
+
+float ModularSynth::GetScreenSpaceMouseY(ModuleContainer* context, float rawY /*= FLT_MAX*/)
+{
+   return ((rawY == FLT_MAX ? mMousePos.y : rawY) + UserPrefs.mouse_offset_y.Get());
+}
+
 float ModularSynth::GetMouseX(ModuleContainer* context, float rawX /*= FLT_MAX*/)
 {
-   return ((rawX == FLT_MAX ? mMousePos.x : rawX) + UserPrefs.mouse_offset_x.Get()) / context->GetDrawScale() - context->GetDrawOffset().x;
+   return GetScreenSpaceMouseX(context, rawX) / context->GetDrawScale() - context->GetDrawOffset().x;
 }
 
 float ModularSynth::GetMouseY(ModuleContainer* context, float rawY /*= FLT_MAX*/)
 {
-   return ((rawY == FLT_MAX ? mMousePos.y : rawY) + UserPrefs.mouse_offset_y.Get()) / context->GetDrawScale() - context->GetDrawOffset().y;
+   return GetScreenSpaceMouseY(context, rawY) / context->GetDrawScale() - context->GetDrawOffset().y;
 }
 
 void ModularSynth::SetMousePosition(ModuleContainer* context, float x, float y)
@@ -1403,7 +1495,7 @@ void ModularSynth::MouseMoved(int intX, int intY)
    mMousePos.x = intX;
    mMousePos.y = intY;
 
-   if (IsKeyHeld(' ') || mIsMousePanning)
+   if ((IsKeyHeld(' ') || mIsMousePanning) && !IsTouchInterfacePanelZoomed())
    {
       GetDrawOffset() += (ofVec2f(intX, intY) - mLastMoveMouseScreenPos) / gDrawScale;
       mZoomer.CancelMovement();
@@ -1830,8 +1922,7 @@ void ModularSynth::MousePressed(int intX, int intY, int button, const juce::Mous
 
    mZoomer.ExitVanityPanningMode();
 
-   mMousePos.x = intX;
-   mMousePos.y = intY;
+   MouseMoved(intX, intY);
    mLastClickWasEmptySpace = false;
 
    if (button >= 0 && button < (int)mIsMouseButtonHeld.size())
@@ -1876,6 +1967,21 @@ void ModularSynth::MousePressed(int intX, int intY, int button, const juce::Mous
       return;
    }
 
+   //in interface mode, tapping a module opens its panel, and dragging pans the canvas
+   mInterfaceTapModule = nullptr;
+   if (IsInterfaceMode() && !rightButton && GetTopModalFocusItem() == nullptr && mGroupSelectedModules.empty() && !mQuickSpawn->IsShowing())
+   {
+      IDrawableModule* module = GetModuleAtCursor();
+      bool isUI = module != nullptr && (module->GetOwningContainer() == &mUILayerModuleContainer || module == TheSaveDataPanel || module == mUserPrefsEditor);
+      if (!isUI)
+      {
+         mInterfaceTapModule = module;
+         mInterfaceTapPos.set(intX, intY);
+         mIsMousePanning = true;
+         return;
+      }
+   }
+
    if (gHoveredUIControl != nullptr && IsKeyModifierComboHeld(KeyModifierCombo::Randomize))
    {
       gHoveredUIControl->Randomize();
@@ -1892,8 +1998,19 @@ void ModularSynth::MousePressed(int intX, int intY, int button, const juce::Mous
    if (gHoveredUIControl != nullptr)
       hoveredUIControlModuleParent = gHoveredUIControl->GetModuleParent();
 
+   //in repatch mode, the enlarged cable sources overlap UI controls, and should take priority over them
+   bool hoveringRepatchCableSource = false;
+   if (IsRepatchMode() && hoveredUIControlModuleParent != nullptr)
+   {
+      for (auto* source : hoveredUIControlModuleParent->GetPatchCableSources())
+      {
+         if (source->IsHovered())
+            hoveringRepatchCableSource = true;
+      }
+   }
+
    if (hoveredUIControlModuleParent != nullptr && !hoveredUIControlModuleParent->IsDeleted() && !hoveredUIControlModuleParent->IsHoveringOverResizeHandle() &&
-       !IUIControl::WasLastHoverSetManually() &&
+       !IUIControl::WasLastHoverSetManually() && !hoveringRepatchCableSource &&
        mGroupSelectedModules.empty() &&
        mQuickSpawn->IsShowing() == false &&
        (GetTopModalFocusItem() == nullptr || hoveredUIControlModuleParent == GetTopModalFocusItem()))
@@ -2003,13 +2120,14 @@ void ModularSynth::MousePressed(int intX, int intY, int button, const juce::Mous
       }
       mHasDuplicatedDuringDrag = false;
 
-      if (mGroupSelectedModules.empty() == false)
+      if (mGroupSelectedModules.empty() == false && clickedModule != TheTitleBar) //let title bar clicks through, so the touch mode delete button can act on the selection
       {
          if (!VectorContains(clickedModule, mGroupSelectedModules))
             mGroupSelectedModules.clear();
          return;
       }
 
+      bool quickSpawnWasShowing = mQuickSpawn != nullptr && mQuickSpawn->IsShowing(); //so a click that opens it (e.g. the title bar's spawn button) doesn't immediately close it
       if (clickedModule)
       {
          x = GetMouseX(clickedModule->GetModuleParent()->GetOwningContainer());
@@ -2024,9 +2142,88 @@ void ModularSynth::MousePressed(int intX, int intY, int button, const juce::Mous
       if (clickedModule == nullptr)
          mLastClickWasEmptySpace = true;
 
-      if (mQuickSpawn != nullptr && mQuickSpawn->IsShowing() && clickedModule != mQuickSpawn)
+      if (quickSpawnWasShowing && mQuickSpawn->IsShowing() && clickedModule != mQuickSpawn)
          mQuickSpawn->Hide();
    }
+}
+
+bool ModularSynth::IsTouchInterfacePanelShowing() const
+{
+   return mTouchInterfacePanel != nullptr && mTouchInterfacePanel->IsShowing() && !mTouchInterfacePanel->IsZoomed();
+}
+
+bool ModularSynth::IsTouchInterfacePanelZoomed() const
+{
+   return mTouchInterfacePanel != nullptr && mTouchInterfacePanel->IsShowing() && mTouchInterfacePanel->IsZoomed();
+}
+
+void ModularSynth::AddTouchListener(ITouchListener* listener)
+{
+   if (!VectorContains(listener, mTouchListeners))
+      mTouchListeners.push_back(listener);
+}
+
+void ModularSynth::RemoveTouchListener(ITouchListener* listener)
+{
+   RemoveFromVector(listener, mTouchListeners);
+   for (auto& touch : mClaimedTouches)
+   {
+      if (touch.second == listener)
+         touch.second = nullptr; //keep it claimed until it lifts, so that it doesn't start doing something else
+   }
+}
+
+bool ModularSynth::TouchPressed(int touchId, float screenX, float screenY)
+{
+   TouchReleased(touchId); //in case we missed the release
+
+   if (GetTopModalFocusItem() != nullptr || mMoveModule != nullptr) //leave these to the usual mouse handling
+      return false;
+
+   for (auto it = mTouchListeners.rbegin(); it != mTouchListeners.rend(); ++it)
+   {
+      ITouchListener* listener = *it;
+      if (listener->WantsTouch(screenX, screenY))
+      {
+         mClaimedTouches[touchId] = listener;
+         IKeyboardFocusListener::ClearActiveKeyboardFocus(K(notifyListeners));
+         listener->TouchPressed(touchId, screenX, screenY);
+         return true;
+      }
+   }
+
+   return false;
+}
+
+bool ModularSynth::TouchMoved(int touchId, float screenX, float screenY)
+{
+   auto it = mClaimedTouches.find(touchId);
+   if (it == mClaimedTouches.end())
+      return false;
+
+   if (it->second != nullptr)
+      it->second->TouchMoved(touchId, screenX, screenY);
+   return true;
+}
+
+bool ModularSynth::TouchReleased(int touchId)
+{
+   auto it = mClaimedTouches.find(touchId);
+   if (it == mClaimedTouches.end())
+      return false;
+
+   ITouchListener* listener = it->second;
+   mClaimedTouches.erase(it);
+   if (listener != nullptr)
+      listener->TouchReleased(touchId);
+   return true;
+}
+
+void ModularSynth::DeleteGroupSelectedModules()
+{
+   for (auto module : mGroupSelectedModules)
+      module->GetOwningContainer()->DeleteModule(module);
+   mGroupSelectedModules.clear();
 }
 
 void ModularSynth::ToggleQuickSpawn()
@@ -2053,6 +2250,19 @@ void ModularSynth::MouseScrolled(float xScroll, float yScroll, bool isSmoothScro
    }
    else if (gHoveredUIControl && dynamic_cast<ClickButton*>(gHoveredUIControl) == nullptr)
    {
+      //if the hovered dropdown's popup is open, the popup gets the scroll and pages; the value stays put.
+      //(the hover-break check in MouseMoved only runs when the mouse moves, so click-to-open then
+      // scroll-without-moving leaves this dropdown hovered.)
+      if (auto* hoveredDropdown = dynamic_cast<DropdownList*>(gHoveredUIControl))
+      {
+         IDrawableModule* popup = hoveredDropdown->GetModalDropdown();
+         if (GetTopModalFocusItem() == popup)
+         {
+            popup->NotifyMouseScrolled(GetMouseX(popup->GetOwningContainer()), GetMouseY(popup->GetOwningContainer()), xScroll, yScroll, isSmoothScroll, isInvertedScroll);
+            return;
+         }
+      }
+
 #if JUCE_WINDOWS
       yScroll += xScroll / 4; //taking advantage of logitech horizontal scroll wheel
 #endif
@@ -2152,6 +2362,24 @@ void ModularSynth::MouseMagnify(int intX, int intY, float scaleFactor, const juc
    ZoomView(scaleFactor - 1, true);
 }
 
+//in touch navigation mode, touches on the canvas pan/zoom, but some places still need regular clicks
+bool ModularSynth::ShouldTouchAlwaysClick(int x, int y)
+{
+   if (IsTouchInterfacePanelZoomed()) //don't let a second finger interrupt the click to start a pan/zoom that isn't allowed
+      return true;
+
+   if (!mModalFocusItemStack.empty()) //popup menus (e.g. the title bar's main menu) need to be tappable and dismissable
+      return true;
+
+   if (mMoveModule != nullptr) //a freshly spawned module stuck to the cursor gets placed with a tap
+      return true;
+
+   //the title bar and other UI-layer elements
+   float uiX = GetMouseX(&mUILayerModuleContainer, x);
+   float uiY = GetMouseY(&mUILayerModuleContainer, y);
+   return mUILayerModuleContainer.GetModuleAt(uiX, uiY) != nullptr;
+}
+
 bool ModularSynth::InMidiMapMode()
 {
    return IsKeyHeld('m', kModifier_Shift);
@@ -2244,7 +2472,9 @@ void ModularSynth::CheckClick(IDrawableModule* clickedModule, float x, float y, 
    float modulePosX = x - moduleRect.x;
    float modulePosY = y - moduleRect.y;
 
-   if (modulePosY < 0 && clickedModule != TheTitleBar && (!clickedModule->HasEnabledCheckbox() || modulePosX > 20) && modulePosX < moduleRect.width - 15)
+   if (modulePosY < 0 &&
+       clickedModule->GetOwningContainer() != &mUILayerModuleContainer && //UI layer modules (title bar, settings, etc) are fixed in place
+       (!clickedModule->HasEnabledCheckbox() || modulePosX > 20) && modulePosX < moduleRect.width - 15)
       SetMoveModule(clickedModule, moduleRect.x - x, moduleRect.y - y, false);
 
    float parentX = 0;
@@ -2357,6 +2587,18 @@ void ModularSynth::MouseReleased(int intX, int intY, int button, const juce::Mou
 
    if (!mGroupSelectedModules.empty() && !mMouseMovedSignificantlySincePressed)
       mGroupSelectedModules.clear();
+
+   if (mInterfaceTapModule != nullptr)
+   {
+      const float kMaxTapDistance = 10;
+      IDrawableModule* module = mInterfaceTapModule;
+      mInterfaceTapModule = nullptr;
+      if (!module->IsDeleted() && mInterfaceTapPos.distanceSquared(ofVec2f(intX, intY)) < kMaxTapDistance * kMaxTapDistance)
+      {
+         if (!mTouchInterfacePanel->ShowForModule(module))
+            TheTitleBar->DisplayTemporaryMessage("no controls");
+      }
+   }
 
    if (rightButton && mLastClickWasEmptySpace && !mMouseMovedSignificantlySincePressed && mQuickSpawn != nullptr)
       mQuickSpawn->ShowSpawnCategoriesPopup();
@@ -2743,6 +2985,9 @@ void ModularSynth::ResetLayout()
    delete TheTitleBar;
    delete TheSaveDataPanel;
    delete mQuickSpawn;
+   delete mTouchInterfacePanel;
+   mTouchInterfacePanel = nullptr;
+   mInterfaceTapModule = nullptr;
    delete mUserPrefsEditor;
    delete mNoteOutputQueue;
 
@@ -2783,6 +3028,13 @@ void ModularSynth::ResetLayout()
    mUILayerModuleContainer.AddModule(mQuickSpawn);
    mModuleContainer.AddModule(mQuickSpawn->GetMainContainerFollower());
 
+   mTouchInterfacePanel = new TouchInterfacePanel();
+   mTouchInterfacePanel->SetName("touchinterface");
+   mTouchInterfacePanel->SetTypeName("touchinterface", kModuleCategory_Other);
+   mTouchInterfacePanel->CreateUIControls();
+   mTouchInterfacePanel->Init();
+   mUILayerModuleContainer.AddModule(mTouchInterfacePanel);
+
    mUserPrefsEditor = new UserPrefsEditor();
    mUserPrefsEditor->SetName("userprefseditor");
    mUserPrefsEditor->SetTypeName("userprefseditor", kModuleCategory_Other);
@@ -2790,7 +3042,7 @@ void ModularSynth::ResetLayout()
    mUserPrefsEditor->Init();
    mUserPrefsEditor->SetShowing(false);
    mModuleContainer.AddModule(mUserPrefsEditor);
-   if (mFatalError != "")
+   if (HasFatalError())
    {
       mUserPrefsEditor->Show();
       TheTitleBar->SetShowing(false);
@@ -2801,11 +3053,9 @@ void ModularSynth::ResetLayout()
       mWelcomeScreen->SetName("welcome");
       mWelcomeScreen->CreateUIControls();
       mWelcomeScreen->Init();
+      mWelcomeScreen->SetOwningContainer(GetUIContainer());
       if (!mIsLoadingState && sFrameCount < 10 && UserPrefs.show_welcome_screen.Get())
          mWelcomeScreen->Show();
-      else
-         mWelcomeScreen->SetShowing(false);
-      mModuleContainer.AddModule(mWelcomeScreen);
    }
 
    GetDrawOffset().set(0, 0);
@@ -3172,10 +3422,17 @@ void ModularSynth::SaveLayout(std::string jsonFile, bool makeDefaultLayout /*= t
    if (jsonFile.empty())
       jsonFile = ofToDataPath(mLoadedLayoutPath);
 
-   ofxJSONElement root = GetLayout();
-   root.save(jsonFile, true);
+   SaveLayout(SaveTarget(jsonFile), makeDefaultLayout);
+}
 
-   mLoadedLayoutPath = String(jsonFile).replace(ofToDataPath("").c_str(), "").toStdString();
+void ModularSynth::SaveLayout(const SaveTarget& target, bool makeDefaultLayout /*= true*/)
+{
+   ofxJSONElement root = GetLayout();
+   root.save(target.GetWritePath(), true);
+   if (!target.Commit())
+      return;
+
+   mLoadedLayoutPath = String(target.GetPath()).replace(ofToDataPath("").c_str(), "").toStdString();
 
    TheTitleBar->ListLayouts();
    if (makeDefaultLayout)
@@ -3184,9 +3441,11 @@ void ModularSynth::SaveLayout(std::string jsonFile, bool makeDefaultLayout /*= t
 
 void ModularSynth::SaveLayoutAsPopup()
 {
-   FileChooser chooser("Save current layout as...", File(ofToDataPath("layouts/newlayout.json")), "*.json", true, false, GetFileChooserParent());
-   if (chooser.browseForFileToSave(true))
-      SaveLayout(chooser.getResult().getFullPathName().toStdString());
+   auto onChosen = [this](const juce::FileChooser& chooser)
+   {
+      SaveLayout(SaveTarget(chooser));
+   };
+   BrowseForFileToSave("Save current layout as...", File(ofToDataPath("layouts/newlayout.json")), "*.json", onChosen);
 }
 
 void ModularSynth::SaveCurrentState()
@@ -3197,7 +3456,7 @@ void ModularSynth::SaveCurrentState()
       return;
    }
 
-   SaveState(mCurrentSaveStatePath, false);
+   SaveState(mCurrentSaveTarget.GetPath() == mCurrentSaveStatePath ? mCurrentSaveTarget : SaveTarget(mCurrentSaveStatePath), false);
 }
 
 juce::Component* ModularSynth::GetFileChooserParent() const
@@ -3228,9 +3487,11 @@ void ModularSynth::SaveStatePopup()
       ++counter;
    } while (targetFile.existsAsFile());
 
-   FileChooser chooser("Save current state as...", targetFile, "*.bsk", true, false, GetFileChooserParent());
-   if (chooser.browseForFileToSave(true))
-      SaveState(chooser.getResult().getFullPathName().toStdString(), false);
+   auto onChosen = [this](const juce::FileChooser& chooser)
+   {
+      SaveState(SaveTarget(chooser), false);
+   };
+   BrowseForFileToSave("Save current state as...", targetFile, "*.bsk", onChosen);
 }
 
 void ModularSynth::LoadStatePopup()
@@ -3246,17 +3507,21 @@ void ModularSynth::LoadStatePopupImp()
    else
       defaultDirectoryOrFile = ofToDataPath("savestate/");
 
-   FileChooser chooser("Load state", File(defaultDirectoryOrFile), "*.bsk;*.bskt", true, false, GetFileChooserParent());
-   if (chooser.browseForFileToOpen())
-      LoadState(chooser.getResult().getFullPathName().toStdString());
+   auto onChosen = [this](const juce::FileChooser& chooser)
+   {
+      LoadState(SaveTarget(chooser));
+   };
+   BrowseForFileToOpen("Load state", File(defaultDirectoryOrFile), "*.bsk;*.bskt", onChosen);
 }
 
 void ModularSynth::SaveState(std::string file, bool autosave)
 {
-   if (!autosave)
-      AddRecentFile(file, true);
+   SaveState(SaveTarget(file), autosave);
+}
 
-   mQueuedSaveStateInfo.mFile = file;
+void ModularSynth::SaveState(const SaveTarget& target, bool autosave)
+{
+   mQueuedSaveStateInfo.mTarget = target;
    mQueuedSaveStateInfo.mAutosave = autosave;
    mQueuedSaveStateInfo.mWaitingForScreenshot = true;
    mQueuedSaveStateInfo.mQueued = true;
@@ -3264,17 +3529,9 @@ void ModularSynth::SaveState(std::string file, bool autosave)
 
 void ModularSynth::CompleteQueuedSaveState()
 {
-   std::string file = mQueuedSaveStateInfo.mFile;
+   SaveTarget target = mQueuedSaveStateInfo.mTarget;
    bool autosave = mQueuedSaveStateInfo.mAutosave;
    mQueuedSaveStateInfo.mQueued = false;
-
-   if (!autosave)
-   {
-      mCurrentSaveStatePath = file;
-      std::string filename = File(mCurrentSaveStatePath).getFileName().toStdString();
-      mMainComponent->getTopLevelComponent()->setName("bespoke synth - " + filename);
-      TheTitleBar->DisplayTemporaryMessage("saved " + filename);
-   }
 
    mAudioThreadMutex.Lock("SaveState()");
 
@@ -3320,11 +3577,18 @@ void ModularSynth::CompleteQueuedSaveState()
       mUILayerModuleContainer.SaveState(out);
    }
 
-   juce::File writtenFile(tmpFilePath);
-   juce::File targetFile(file);
-   writtenFile.copyFileTo(targetFile);
-
    mAudioThreadMutex.Unlock();
+
+   //the temp file stays in place if this fails, so the data can still be recovered
+   if (target.CommitFrom(juce::File(tmpFilePath)) && !autosave)
+   {
+      mCurrentSaveStatePath = target.GetPath();
+      mCurrentSaveTarget = target;
+      std::string filename = File(mCurrentSaveStatePath).getFileName().toStdString();
+      mMainComponent->getTopLevelComponent()->setName("bespoke synth - " + filename);
+      TheTitleBar->DisplayTemporaryMessage("saved " + filename);
+      AddRecentFile(target, true);
+   }
 }
 
 void ModularSynth::SetStartupSaveStateFile(std::string bskPath)
@@ -3332,14 +3596,26 @@ void ModularSynth::SetStartupSaveStateFile(std::string bskPath)
    mStartupSaveStateFile = std::move(bskPath);
 }
 
-void ModularSynth::AddRecentFile(std::string file, bool saved)
+void ModularSynth::OpenSaveStateFile(std::string bskPath)
 {
+   if (mInitialized)
+      mPendingSaveStateFile = std::move(bskPath);
+   else
+      mStartupSaveStateFile = std::move(bskPath);
+}
+
+void ModularSynth::AddRecentFile(const SaveTarget& target, bool saved)
+{
+   std::string file = target.GetPath();
+   std::string bookmark = target.GetBookmark();
    if (mWorkspaceData["recent_files"].isArray())
    {
       for (int i = 0; i < mWorkspaceData["recent_files"].size(); ++i)
       {
          if (mWorkspaceData["recent_files"][i]["file"] == file)
          {
+            if (bookmark.empty())
+               bookmark = mWorkspaceData["recent_files"][i]["bookmark"].asString();
             mWorkspaceData["recent_files"].removeIndex(i, nullptr);
             break;
          }
@@ -3352,26 +3628,35 @@ void ModularSynth::AddRecentFile(std::string file, bool saved)
    fileInfo["file"] = file;
    fileInfo["time"] = juce::Time::getCurrentTime().toISO8601(true).toStdString();
    fileInfo["saved"] = saved;
+   if (!bookmark.empty())
+      fileInfo["bookmark"] = bookmark;
    mWorkspaceData["recent_files"].append(fileInfo);
    mWorkspaceData.save(GetWorkspaceDataPath());
 }
 
 void ModularSynth::LoadState(std::string file)
 {
+   LoadState(file == mCurrentSaveTarget.GetPath() ? mCurrentSaveTarget : SaveTarget(file));
+}
+
+void ModularSynth::LoadState(const SaveTarget& target)
+{
+   std::string file = target.GetPath();
    ofLog() << "LoadState() " << file;
 
-   if (!juce::File(file).existsAsFile())
+   auto stream = target.CreateInputStream();
+   if (stream == nullptr)
    {
       LogEvent("couldn't find file " + file, kLogEventType_Error);
       return;
    }
 
-   AddRecentFile(file, false);
+   AddRecentFile(target, false);
 
    if (mInitialized)
       TitleBar::sShowInitialHelpOverlay = false; //don't show initial help popup
 
-   FileStreamIn in(ofToDataPath(file));
+   FileStreamIn in(std::move(stream));
 
    if (in.Eof())
    {
@@ -3407,10 +3692,14 @@ void ModularSynth::LoadState(std::string file)
 
    FileStreamIn::s32BitMode = false;
 
-   mCurrentSaveStatePath = file;
-   File savePath(mCurrentSaveStatePath);
-   std::string filename = savePath.getFileName().toStdString();
-   mMainComponent->getTopLevelComponent()->setName("bespoke synth - " + filename);
+   if (layoutLoaded) //otherwise the previous patch is still here, and saving shouldn't write it over this file
+   {
+      mCurrentSaveStatePath = file;
+      mCurrentSaveTarget = target;
+      File savePath(mCurrentSaveStatePath);
+      std::string filename = savePath.getFileName().toStdString();
+      mMainComponent->getTopLevelComponent()->setName("bespoke synth - " + filename);
+   }
 
    mAudioThreadMutex.Lock("LoadState()");
    LockRender(true);
@@ -3424,10 +3713,9 @@ void ModularSynth::LoadState(std::string file)
 void ModularSynth::LoadStateHeader(FileStreamIn& in, unsigned char*& screenshotData, int& screenshotSize, std::string& jsonLayoutString)
 {
    // here's a little hack to allow older BSK files that were saved in 32-bit to load.
-   uint64_t firstLength[1];
+   uint64_t firstLength[1]{ 0 }; //stays 0 if the file is too short to read
    in.Peek(firstLength, sizeof(uint64_t));
-   if (firstLength[0] >= FileStreamIn::sMaxStringLength)
-      FileStreamIn::s32BitMode = true;
+   FileStreamIn::s32BitMode = firstLength[0] >= FileStreamIn::sMaxStringLength;
 
    std::string headerString;
    in >> headerString;
@@ -3901,6 +4189,9 @@ void ModularSynth::SaveOutput()
    outputFile.create();
    auto outputTo = outputFile.createOutputStream();
    assert(outputTo != nullptr);
+   //createOutputStream() appends to an existing file, so clear it out to overwrite instead
+   outputTo->setPosition(0);
+   outputTo->truncate();
    bool b1{ false };
    auto writer = std::unique_ptr<juce::AudioFormatWriter>(wavFormat->createWriterFor(outputTo.release(), gSampleRate, channels, UserPrefs.output_wav_bit_depth.Get(), b1, 0));
 
@@ -3927,8 +4218,11 @@ void ModularSynth::SaveOutput()
    TheTitleBar->DisplayTemporaryMessage("wrote " + filename);
 }
 
-const String& ModularSynth::GetTextFromClipboard() const
+const String& ModularSynth::GetTextFromClipboard()
 {
+#if BESPOKE_MOBILE
+   ReadClipboardTextFromSystem();
+#endif
    return TheClipboard;
 }
 
@@ -3952,8 +4246,6 @@ void ModularSynth::SetFatalError(std::string error)
          mUserPrefsEditor->Show();
       if (TheTitleBar != nullptr)
          TheTitleBar->SetShowing(false);
-      if (mWelcomeScreen != nullptr)
-         mWelcomeScreen->SetShowing(false);
    }
 }
 

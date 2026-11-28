@@ -27,6 +27,7 @@
 #include "SynthGlobals.h"
 #include "ModularSynth.h"
 #include "UIControlMacros.h"
+#include "UserPrefs.h"
 
 SaveStateLoader::SaveStateLoader()
 {
@@ -69,12 +70,12 @@ void SaveStateLoader::Poll()
       {
          mLoadButtons[i].mShouldShowSelectDialog = false;
 
-         juce::FileChooser chooser("Select state file", juce::File(ofToDataPath("savestate")), "*.bsk;*.bskt", true, false, TheSynth->GetFileChooserParent());
-         if (chooser.browseForFileToOpen())
+         auto onChosen = [this, i](const juce::FileChooser& chooser)
          {
-            mLoadButtons[i].mFilePath = chooser.getResult().getFullPathName().replace("\\", "/").toStdString();
+            mLoadButtons[i].mFilePath = GetChosenFileForReading(chooser).getFullPathName().replace("\\", "/").toStdString();
             UpdateButtonLabel(i);
-         }
+         };
+         BrowseForFileToOpen("Select state file", juce::File(ofToDataPath("savestate")), "*.bsk;*.bskt", onChosen);
       }
    }
 }

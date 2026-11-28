@@ -6,19 +6,131 @@ else()
     include(../libs/ableton-link/AbletonLinkConfig.cmake)
 endif()
 
+set(BESPOKE_PLIST_TO_MERGE "")
+set(BESPOKE_APP_ICON ${CMAKE_SOURCE_DIR}/bespoke_icon.png)
+set(BESPOKE_DOCUMENT_EXTENSIONS .bsk)
+set(BESPOKE_BUNDLE_ID com.ryanchallinor.bespokesynth)
+if(BESPOKE_IOS)
+    # an App ID can only belong to one Apple developer team, so builds signed by other teams need their own.
+    # the default is derived from the team id, which makes it unique to whoever is building
+    set(BESPOKE_IOS_BUNDLE_ID "" CACHE STRING "Bundle identifier for the iOS app. Defaults to com.<team id>.bespokesynth")
+    option(BESPOKE_IOS_LINK_MULTICAST "Request the multicast networking entitlement, which Ableton Link needs to find peers. Apple must grant it to your team first, or signing fails" OFF)
+    if(BESPOKE_IOS_BUNDLE_ID)
+        set(BESPOKE_BUNDLE_ID ${BESPOKE_IOS_BUNDLE_ID})
+    elseif(CMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM)
+        string(TOLOWER "${CMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM}" BESPOKE_TEAM_LOWER)
+        set(BESPOKE_BUNDLE_ID com.${BESPOKE_TEAM_LOWER}.bespokesynth)
+    else()
+        set(BESPOKE_BUNDLE_ID com.example.bespokesynth)
+        message(WARNING "No signing team set. Pass -DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=<your team id> (or -DBESPOKE_IOS_BUNDLE_ID) so the app can be signed")
+    endif()
+    message(STATUS "iOS bundle id: ${BESPOKE_BUNDLE_ID}")
+
+    # iOS needs document types declared by type rather than extension, so that's done in the plist below instead
+    set(BESPOKE_DOCUMENT_EXTENSIONS "")
+    # our own asset catalog instead of icons generated from ICON_BIG: JUCE writes its icons through CoreGraphics,
+    # which always adds an alpha channel, and App Store Connect rejects a 1024px icon with one.
+    # AppIcon.png is rendered from scripts/ios/bespoke_icon_ios.svg; Xcode derives the smaller sizes from it
+    set(BESPOKE_IOS_XCASSETS ${CMAKE_SOURCE_DIR}/scripts/ios/Images.xcassets)
+    # CFBundleVersion. App Store Connect needs it to increase with every upload of the same version, so default to the
+    # configure time (up to 3 dot-separated integers allowed). Reconfigure before archiving, or pass -DBESPOKE_IOS_BUILD_NUMBER
+    if(NOT BESPOKE_IOS_BUILD_NUMBER)
+        string(TIMESTAMP BESPOKE_IOS_BUILD_NUMBER "%Y.%m%d.%H%M" UTC)
+    endif()
+    # CFBundleDisplayName: name shown under the home screen icon
+    # UTExportedTypeDeclarations: iOS file pickers filter by type, not extension, so without declaring
+    # types for our extensions, .bsk/.bskt files show up greyed out in the load dialog
+    # CFBundleDocumentTypes + LSSupportsOpeningDocumentsInPlace: lets .bsk files be opened in bespoke from other apps
+    # UIApplicationSupportsIndirectInputEvents: makes mouse and trackpad clicks identifiable, rather than looking like finger touches
+    # NSLocalNetworkUsageDescription: shown when iOS asks for local network access, which Ableton Link uses to find peers
+    # ITSAppUsesNonExemptEncryption: only OS-provided encryption (HTTPS) is used, which is exempt; without this key
+    # App Store Connect holds every build until the export compliance question is answered
+    set(BESPOKE_PLIST_TO_MERGE "<plist><dict>
+        <key>CFBundleDisplayName</key><string>bespoke</string>
+        <key>ITSAppUsesNonExemptEncryption</key><false/>
+        <key>UIApplicationSupportsIndirectInputEvents</key><true/>
+        <key>NSLocalNetworkUsageDescription</key><string>bespoke uses the local network to sync tempo with other devices over Ableton Link.</string>
+        <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+        <key>CFBundleDocumentTypes</key>
+        <array>
+            <dict>
+                <key>CFBundleTypeName</key><string>bespoke savestate</string>
+                <key>CFBundleTypeRole</key><string>Editor</string>
+                <key>LSHandlerRank</key><string>Owner</string>
+                <key>LSItemContentTypes</key><array><string>com.ryanchallinor.bespokesynth.bsk</string></array>
+            </dict>
+        </array>
+        <key>UTExportedTypeDeclarations</key>
+        <array>
+            <dict>
+                <key>UTTypeIdentifier</key><string>com.ryanchallinor.bespokesynth.bsk</string>
+                <key>UTTypeDescription</key><string>bespoke savestate</string>
+                <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+                <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>bsk</string></array></dict>
+            </dict>
+            <dict>
+                <key>UTTypeIdentifier</key><string>com.ryanchallinor.bespokesynth.bskt</string>
+                <key>UTTypeDescription</key><string>bespoke template</string>
+                <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+                <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>bskt</string></array></dict>
+            </dict>
+        </array>
+    </dict></plist>")
+endif()
+
 juce_add_gui_app(BespokeSynth
     PRODUCT_NAME BespokeSynth
-    ICON_BIG ${CMAKE_SOURCE_DIR}/bespoke_icon.png
+    ICON_BIG ${BESPOKE_APP_ICON}
     MICROPHONE_PERMISSION_ENABLED TRUE
     CAMERA_PERMISSION_ENABLED     TRUE
     BLUETOOTH_PERMISSION_ENABLED  TRUE
     FILE_SHARING_ENABLED          TRUE
     DOCUMENT_BROWSER_ENABLED      TRUE
-    DOCUMENT_EXTENSIONS           .bsk
-    BUNDLE_ID                     com.ryanchallinor.bespokesynth
-    PLUGINHOST_AU                 TRUE
+    DOCUMENT_EXTENSIONS           ${BESPOKE_DOCUMENT_EXTENSIONS}
+    BUNDLE_ID                     ${BESPOKE_BUNDLE_ID}
+    PLUGINHOST_AU                 ${BESPOKE_ENABLE_PLUGIN_HOSTING}
+
+    # iOS only
+    BACKGROUND_AUDIO_ENABLED      TRUE
+    STATUS_BAR_HIDDEN             TRUE
+    REQUIRES_FULL_SCREEN          TRUE
+    IPHONE_SCREEN_ORIENTATIONS    UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+    PLIST_TO_MERGE                "${BESPOKE_PLIST_TO_MERGE}"
+    CUSTOM_XCASSETS_FOLDER        "${BESPOKE_IOS_XCASSETS}"
+    BUILD_VERSION                 "${BESPOKE_IOS_BUILD_NUMBER}"
     )
 
+if(BESPOKE_IOS)
+    # replaces the empty entitlements file that juce generates.
+    # inter-app-audio: without it, iOS hides third-party AUv3 extensions from the app (AudioComponentFindNext only returns
+    # apple's built-in units), so plugin hosting finds nothing useful.
+    # multicast: Ableton Link finds peers over multicast, which iOS blocks without this entitlement. Apple grants it per
+    # team, so it also has to be enabled on the App ID for signing to succeed. without it, everything else works, but link
+    # never sees any peers
+    set(BESPOKE_IOS_ENTITLEMENTS "")
+    if(BESPOKE_ENABLE_PLUGIN_HOSTING)
+        string(APPEND BESPOKE_IOS_ENTITLEMENTS "    <key>inter-app-audio</key>\n    <true/>\n")
+    endif()
+    if(BESPOKE_IOS_LINK_MULTICAST)
+        string(APPEND BESPOKE_IOS_ENTITLEMENTS "    <key>com.apple.developer.networking.multicast</key>\n    <true/>\n")
+        # lets the abletonlink module know peers can be found, so it doesn't show its warning
+        target_compile_definitions(BespokeSynth PRIVATE BESPOKE_IOS_LINK_MULTICAST=1)
+    endif()
+    if(BESPOKE_IOS_ENTITLEMENTS)
+        configure_file("${CMAKE_SOURCE_DIR}/scripts/ios/entitlements.plist.in" "${CMAKE_CURRENT_BINARY_DIR}/BespokeSynth.entitlements" @ONLY)
+        set_target_properties(BespokeSynth PROPERTIES
+            XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_BINARY_DIR}/BespokeSynth.entitlements")
+    endif()
+
+    # App Store privacy manifest, copied to the bundle root by Xcode's resources phase
+    set(BESPOKE_PRIVACY_MANIFEST "${CMAKE_SOURCE_DIR}/scripts/ios/PrivacyInfo.xcprivacy")
+    target_sources(BespokeSynth PRIVATE "${BESPOKE_PRIVACY_MANIFEST}")
+    set_source_files_properties("${BESPOKE_PRIVACY_MANIFEST}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+endif()
+
+if(NOT BESPOKE_ENABLE_PYTHON)
+    set(Python_VERSION "disabled")
+endif()
 bespoke_buildtime_version_info(BespokeSynth)
 
 if(MSVC)
@@ -42,8 +154,6 @@ target_sources(BespokeSynth PRIVATE
     AbletonDeviceShared.h
     AbletonLink.cpp
     AbletonLink.h
-    AbletonMoveControl.cpp
-    AbletonMoveControl.h
     AbletonMoveLCD.cpp
     AbletonMoveLCD.h
     Acciaccatura.cpp
@@ -144,6 +254,11 @@ target_sources(BespokeSynth PRIVATE
     ControlSequencer.h
     ControlTactileFeedback.cpp
     ControlTactileFeedback.h
+    ControlSurface.cpp
+    ControlSurface.h
+    ControlSurfaceDevice.cpp
+    ControlSurfaceDevice.h
+    ControlSurfaceDevicePush2.cpp
     ControllingSong.cpp
     ControllingSong.h
     Curve.cpp
@@ -160,6 +275,8 @@ target_sources(BespokeSynth PRIVATE
     DebugAudioSource.h
     DelayEffect.cpp
     DelayEffect.h
+    DiscontinuitySmoother.cpp
+    DiscontinuitySmoother.h
     DistortionEffect.cpp
     DistortionEffect.h
     DJFilterEffect.cpp
@@ -225,6 +342,8 @@ target_sources(BespokeSynth PRIVATE
     FreqDelay.h
     FreqDomainBoilerplate.cpp
     FreqDomainBoilerplate.h
+    FreqSplitter.cpp
+    FreqSplitter.h
     FubbleModule.cpp
     FubbleModule.h
     GainStageEffect.cpp
@@ -274,6 +393,7 @@ target_sources(BespokeSynth PRIVATE
     IPulseReceiver.cpp
     IPulseReceiver.h
     IUIControl.cpp
+    ITouchListener.h
     IUIControl.h
     IVoiceParams.h
     InputChannel.cpp
@@ -317,6 +437,7 @@ target_sources(BespokeSynth PRIVATE
     LocationZoomer.cpp
     LocationZoomer.h
     LockFreeQueue.h
+    FixedBlockAudioAdapter.h
     LoopStorer.cpp
     LoopStorer.h
     Looper.cpp
@@ -564,6 +685,8 @@ target_sources(BespokeSynth PRIVATE
     Polyrhythms.h
     Prefab.cpp
     Prefab.h
+    PrefabPort.cpp
+    PrefabPort.h
     Pressure.cpp
     Pressure.h
     PressureToCV.cpp
@@ -656,6 +779,8 @@ target_sources(BespokeSynth PRIVATE
     SamplerGrid.h
     SaveStateLoader.cpp
     SaveStateLoader.h
+    SaveTarget.cpp
+    SaveTarget.h
     Scale.cpp
     Scale.h
     ScaleDegree.cpp
@@ -807,6 +932,8 @@ target_sources(BespokeSynth PRIVATE
     WaveformViewer.h
     Waveshaper.cpp
     Waveshaper.h
+    TouchInterfacePanel.cpp
+    TouchInterfacePanel.h
     WelcomeScreen.cpp
     WelcomeScreen.h
     WhiteKeys.cpp
@@ -824,7 +951,7 @@ if(BESPOKE_NIGHTLY)
         )
 endif()
 
-if(BESPOKE_PORTABLE)
+if(BESPOKE_PORTABLE AND BESPOKE_ENABLE_PYTHON)
     set_source_files_properties(ScriptModule.cpp PROPERTIES
         COMPILE_DEFINITIONS BESPOKE_PORTABLE_PYTHON="$<IF:$<BOOL:${WIN32}>,python.exe,bin/python>"
         )
@@ -857,15 +984,27 @@ target_compile_definitions(BespokeSynth PRIVATE
     JUCE_WASAPI=1
     JUCE_DIRECTSOUND=1
 
-    JUCE_PLUGINHOST_VST3=1
-    JUCE_PLUGINHOST_VST=$<BOOL:${BESPOKE_VST2_SDK_LOCATION}>
-    JUCE_PLUGINHOST_LV2=1
+    JUCE_PLUGINHOST_VST3=$<BOOL:${BESPOKE_HOST_DESKTOP_PLUGIN_FORMATS}>
+    JUCE_PLUGINHOST_VST=$<AND:$<BOOL:${BESPOKE_HOST_DESKTOP_PLUGIN_FORMATS}>,$<BOOL:${BESPOKE_VST2_SDK_LOCATION}>>
+    JUCE_PLUGINHOST_LV2=$<BOOL:${BESPOKE_HOST_DESKTOP_PLUGIN_FORMATS}>
     JUCE_PLUGINHOST_LADSPA=0
 
     JUCE_CATCH_UNHANDLED_EXCEPTIONS=0
+
+    BESPOKE_PYTHON_SUPPORT=$<BOOL:${BESPOKE_ENABLE_PYTHON}>
+    BESPOKE_PLUGIN_HOSTING_SUPPORT=$<BOOL:${BESPOKE_ENABLE_PLUGIN_HOSTING}>
     )
 
-if (APPLE)
+if (BESPOKE_IOS)
+    target_compile_definitions(BespokeSynth PRIVATE
+        BESPOKE_IOS=1
+        BESPOKE_MOBILE=1 # phone/tablet behavior shared with android: touch navigation, full screen window, etc
+        )
+    target_sources(BespokeSynth PRIVATE IOSAudioSession.h IOSAudioSession.mm IOSDocuments.h IOSDocuments.mm IOSDiagnostics.h IOSDiagnostics.mm IOSPointerInput.h IOSPointerInput.mm IOSSystemGestures.h IOSSystemGestures.mm IOSPluginViewHost.h IOSPluginViewHost.mm IOSAUParameterEvents.h IOSAUParameterEvents.mm IOSAUMidiOutput.h IOSAUMidiOutput.mm)
+    # the asio bundled with Link reads uninitialized memory in thread_info_base's constructor. recent clang treats that
+    # as unreachable when optimizing and deletes io_context::run()'s event loop, so Link silently never starts discovery
+    set_source_files_properties(AbletonLink.cpp PROPERTIES COMPILE_OPTIONS "-ftrivial-auto-var-init=zero")
+elseif (APPLE)
     target_compile_definitions(BespokeSynth PRIVATE
         BESPOKE_MAC=1
         )
@@ -900,6 +1039,19 @@ if (APPLE)
                 COMMAND codesign --force -s "${BESPOKE_SIGN_AS}" -o runtime --entitlements "${CMAKE_SOURCE_DIR}/scripts/installer_macOS/entitlements.plist" --deep BespokeSynth.app
                 )
     endif()
+elseif (BESPOKE_ANDROID)
+    target_compile_definitions(BespokeSynth PRIVATE
+        BESPOKE_ANDROID=1
+        BESPOKE_MOBILE=1
+        )
+    # juce_add_gui_app makes a shared library on android, and JUCE's java side (com.rmsl.juce.Java) loads it by this name
+    set_target_properties(BespokeSynth PROPERTIES OUTPUT_NAME juce_jni)
+    target_sources(BespokeSynth PRIVATE AndroidSupport.h AndroidSupport.cpp)
+    target_link_options(BespokeSynth PRIVATE "-Wl,--no-undefined")
+    # same asio issue as on iOS, see above
+    set_source_files_properties(AbletonLink.cpp PROPERTIES COMPILE_OPTIONS "-ftrivial-auto-var-init=zero")
+    # Link's linux platform code works on android, but its cmake config only picks it for CMAKE_SYSTEM_NAME "Linux"
+    set_property(TARGET Ableton::Link APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS LINK_PLATFORM_LINUX=1)
 elseif (WIN32)
     target_compile_definitions(BespokeSynth PRIVATE BESPOKE_WINDOWS=1)
     target_link_libraries(BespokeSynth PRIVATE "dwmapi.lib")
@@ -948,7 +1100,6 @@ target_link_libraries(BespokeSynth PRIVATE
     bespoke::nanovg
     bespoke::psmove
     bespoke::push2
-    bespoke::pybind11
     bespoke::xwax
     bespoke::scalable-font2
 
@@ -972,12 +1123,30 @@ target_link_libraries(BespokeSynth PRIVATE
     $<$<BOOL:${BESPOKE_DEVENDORED_SYSTEM_JUCE}>:vorbisenc>
     $<$<BOOL:${BESPOKE_DEVENDORED_SYSTEM_JUCE}>:vorbisfile>
 
-    ${Python_LIBRARIES}
     $<$<BOOL:${MINGW}>:dbghelp>
     )
 
-bespoke_copy_resource_dir(BespokeSynth)
+if(BESPOKE_ENABLE_PYTHON)
+    target_link_libraries(BespokeSynth PRIVATE
+        bespoke::pybind11
+        ${Python_LIBRARIES}
+        )
+endif()
+
+if(NOT BESPOKE_ANDROID) # on android, gradle packages resource/ into the apk as assets
+    bespoke_copy_resource_dir(BespokeSynth)
+endif()
 bespoke_make_portable(BespokeSynth)
+
+# local mac builds are ad-hoc signed, so macOS treats every rebuild as a new app and asks for documents/microphone access again.
+# signing with a stable identity (e.g. -DBESPOKE_DEV_SIGN_AS="Apple Development") lets those permissions stick across rebuilds.
+# this has to come after bespoke_make_portable(), since bundling python rewrites the executable and invalidates its signature.
+set(BESPOKE_DEV_SIGN_AS "" CACHE STRING "Code signing identity for local macOS dev builds, so privacy permissions persist across rebuilds")
+if(APPLE AND BESPOKE_DESKTOP AND BESPOKE_DEV_SIGN_AS AND NOT BESPOKE_SIGN_AS AND NOT CMAKE_GENERATOR STREQUAL "Xcode")
+    add_custom_command(TARGET BespokeSynth POST_BUILD VERBATIM
+        COMMAND codesign --force --sign "${BESPOKE_DEV_SIGN_AS}" "$<TARGET_BUNDLE_DIR:BespokeSynth>"
+        )
+endif()
 
 # Rules to do some installing and packaging which we will have to refactor  but
 # for now gets a nightly going

@@ -42,6 +42,10 @@
 
 #include "juce_audio_formats/juce_audio_formats.h"
 #include "juce_gui_basics/juce_gui_basics.h"
+#include "nanovg/nanovg.h"
+#if BESPOKE_ANDROID
+#include "AndroidSupport.h"
+#endif
 
 #ifdef JUCE_MAC
 #import <execinfo.h>
@@ -81,6 +85,7 @@ std::array<float, (int)StepVelocityType::NumVelocityLevels> gStepVelocityLevels{
 
 std::array<NVGcontext*, (int)NanoVGRenderContext::Num> gNanoVGRenderContexts{};
 NVGcontext* gNanoVG = nullptr;
+int gNanoVGContextGeneration = 0;
 
 std::random_device gRandomDevice;
 bespoke::core::Xoshiro256ss gRandom(gRandomDevice);
@@ -187,6 +192,7 @@ void DrawAudioBuffer(float width, float height, const float* buffer, float start
 
    ofSetLineWidth(1);
    ofFill();
+
    if (drawBackground)
    {
       ofSetColor(255, 255, 255, 50);
@@ -205,88 +211,89 @@ void DrawAudioBuffer(float width, float height, const float* buffer, float start
    if (length < 0)
       length += bufferSize;
 
-   if (length > 0)
+   if (buffer && length > 0)
    {
-      const float kStepSize = 3;
-      float samplesPerStep = length / abs(width) * kStepSize;
-      start = start - (int(start) % MAX(1, int(samplesPerStep)));
+      const float halfH = height * 0.5f;
+      const int pixelWidth = (int)width;
+      const float samplesPerPixel = length / pixelWidth;
+      // read at most ~100 samples per column. stride is a power of two, and the sampled indices are aligned to
+      // absolute multiples of it (below), so the picked samples don't shift around ("crawl") as the view scrolls
+      const int kMaxSamplesPerColumn = 100;
+      int innerStride = 1;
+      while (innerStride * 2 * kMaxSamplesPerColumn <= samplesPerPixel)
+         innerStride *= 2;
 
-      if (buffer && length > 0)
+      // fix "crawling" effect by quantizing displayed start sample
+      if (samplesPerPixel >= 1)
+         start -= int(start) % int(samplesPerPixel);
+
+      // pass 1: gather per-column min/max
+      float highestMagnitude = 0;
+
+      for (int x = 0; x < pixelWidth; ++x)
       {
-         float step = width > 0 ? kStepSize : -kStepSize;
-         samplesPerStep = length / width * step;
+         float max = -999;
+         float min = 999;
+         int sampleStart = (int)(x * samplesPerPixel + start);
+         int sampleCount = MAX(1, (int)samplesPerPixel);
 
-         ofSetColor(color);
-
-         float highestMagnitude = 0;
-         for (float i = 0; abs(i) < abs(width); i += step)
+         int firstOffset = (innerStride - ((sampleStart % innerStride) + innerStride) % innerStride) % innerStride;
+         for (int j = firstOffset; j < sampleCount; j += innerStride)
          {
-            float max = -999;
-            float min = 999;
-            int position = i / width * length + start;
-
-            //Collect multiple samples to average out a rendered line.
-            int j;
-            int inc = 1 + samplesPerStep / 100;
-            for (j = 0; j < samplesPerStep; j += inc)
-            {
-               int sampleIdx = MIN(position + j, start + bufferSize);
-               if (wraparoundFrom != -1 && sampleIdx > wraparoundFrom)
-                  sampleIdx = sampleIdx - wraparoundFrom + wraparoundTo;
-               if (bufferSize > 0)
-                  sampleIdx %= bufferSize;
-               max = std::max(max, buffer[sampleIdx]);
-               min = std::min(min, buffer[sampleIdx]);
-            }
-
-            if (max > highestMagnitude)
-               highestMagnitude = max;
-            if (min < -highestMagnitude)
-               highestMagnitude = -min;
-
-            if (i < (int)sAudioBufferMinValues.size())
-            {
-               sAudioBufferMaxValues[i] = max;
-               sAudioBufferMinValues[i] = min;
-            }
+            int sampleIdx = sampleStart + j;
+            if (wraparoundFrom != -1 && sampleIdx > wraparoundFrom)
+               sampleIdx = sampleIdx - wraparoundFrom + wraparoundTo;
+            if (bufferSize > 0)
+               sampleIdx = ((sampleIdx % bufferSize) + bufferSize) % bufferSize;
+            else if (sampleIdx > end - 1)
+               sampleIdx = end - 1;
+            max = MAX(max, buffer[sampleIdx]);
+            min = MIN(min, buffer[sampleIdx]);
          }
 
-         float rescale = 1.0f;
-         if (highestMagnitude != 0.0)
-            rescale = std::clamp(1.0f / highestMagnitude, 1.0f, 10.0f);
-         for (float i = 0; abs(i) < abs(width); i += step)
+         highestMagnitude = MAX(highestMagnitude, MAX(fabsf(max), fabsf(min)));
+
+         if (x < (int)sAudioBufferMinValues.size())
          {
-            float max = sAudioBufferMaxValues[i];
-            float min = sAudioBufferMinValues[i];
+            sAudioBufferMaxValues[x] = max;
+            sAudioBufferMinValues[x] = min;
+         }
+      }
 
-            min *= height / 2 * vol * rescale;
-            max *= height / 2 * vol * rescale;
-            if (max > height / 2 || min < -(height / 2))
-            {
-               //ofSetColor(255,0,0);
-               max = std::min(max, height / 2);
-               min = std::max(min, -height / 2);
-            }
-            else
-            {
-               //ofSetColor(color);
-            }
+      float rescale = 1.0f;
+      if (highestMagnitude != 0.0)
+         rescale = std::clamp(1.0f / highestMagnitude, 1.0f, 10.0f);
 
-            if (fabsf(max - min) < .1f) //always draw something even if max == min
-            {
-               max += .05f;
-               min -= .05f;
-            }
+      // pass 2: single nanovg path for all columns
+      ofSetColor(color);
+      nvgBeginPath(gNanoVG);
 
-            ofLine(i, height / 2 - max, i, height / 2 - min);
+      for (int x = 0; x < pixelWidth; ++x)
+      {
+         int rangeIndex = std::min(x, (int)sAudioBufferMinValues.size() - 1);
+         float max = sAudioBufferMaxValues[rangeIndex] * halfH * vol * rescale;
+         float min = sAudioBufferMinValues[rangeIndex] * halfH * vol * rescale;
+
+         max = std::clamp(max, -halfH, halfH);
+         min = std::clamp(min, -halfH, halfH);
+
+         if (fabsf(max - min) < .1f)
+         {
+            max += .05f;
+            min -= .05f;
          }
 
-         if (pos != -1)
-         {
-            ofSetColor(0, 255, 0);
-            int position = ofMap(pos, start, end, 0, width, true);
-            ofLine(position, 0, position, height);
-         }
+         nvgMoveTo(gNanoVG, x, halfH - max);
+         nvgLineTo(gNanoVG, x, halfH - min);
+      }
+
+      nvgStroke(gNanoVG);
+
+      if (pos != -1)
+      {
+         ofSetColor(0, 255, 0);
+         float x = ofMap(pos, start, end, 0, width, true);
+         ofLine(x, 0, x, height);
       }
    }
 
@@ -766,6 +773,34 @@ void StringCopy(char* dest, const char* source, int destLength)
    dest[destLength - 1] = 0;
 }
 
+int GetScrollSteps(float scroll, bool isSmoothScroll, float& accumulator, float scrollPerStep /*= 5*/)
+{
+   if (!isSmoothScroll) //a notched wheel is already discrete: one detent, one step
+   {
+      accumulator = 0;
+      return (scroll > 0) ? 1 : (scroll < 0 ? -1 : 0);
+   }
+
+   //trackpads deliver a stream of tiny deltas, so accumulate distance and let the step count track
+   //how far the user swiped rather than how long they took to do it
+   if (accumulator * scroll < 0) //reversed direction, drop the old momentum
+      accumulator = 0;
+   accumulator += scroll;
+   int steps = (int)(accumulator / scrollPerStep);
+   accumulator -= steps * scrollPerStep;
+   return steps;
+}
+
+namespace
+{
+   bool sIgnoreCharacterModifiers = false;
+}
+
+void SetIgnoreCharacterModifiers(bool ignore)
+{
+   sIgnoreCharacterModifiers = ignore;
+}
+
 int GetKeyModifiers()
 {
    int ret = 0;
@@ -779,6 +814,14 @@ int GetKeyModifiers()
 #endif
    if (ModifierKeys::currentModifiers.isCommandDown())
       ret |= kModifier_Command;
+   if (sIgnoreCharacterModifiers)
+   {
+      //the alt (or altgr, which windows reports as ctrl+alt) held to type the current character isn't a shortcut chord
+      ret &= ~kModifier_Alt;
+#if BESPOKE_WINDOWS
+      ret &= ~kModifier_Command;
+#endif
+   }
    return ret;
 }
 
@@ -788,6 +831,14 @@ bool IsKeyHeld(int key, int modifiers)
           KeyPress::isKeyCurrentlyDown(key) &&
           GetKeyModifiers() == modifiers &&
           TheSynth->GetMainComponent()->hasKeyboardFocus(true);
+}
+
+int KeyToUpper(int key)
+{
+   //toupper() is only defined for values that fit in an unsigned char, and typed characters can be wider
+   if (key >= 0 && key < CHAR_MAX)
+      return toupper(key);
+   return key;
 }
 
 int KeyToLower(int key)
@@ -1082,6 +1133,29 @@ ofLog::~ofLog()
 {
    std::string output = ofToString(gTime / 1000, 8) + ": " + mMessage;
    DBG(output);
+#if BESPOKE_ANDROID
+   AndroidSupport::Log(output.c_str());
+#endif
+#if BESPOKE_IOS
+   {
+      //DBG is compiled out of release builds, and there's no easy way to see stdout on a device, so log to a file that can be pulled off with devicectl
+      static juce::CriticalSection sLogFileLock;
+      static FILE* sLogFile = nullptr;
+      juce::ScopedLock lock(sLogFileLock);
+      if (sLogFile == nullptr)
+      {
+         //don't use ofToDataPath() here: its first call runs UpdateUserData(), which logs, and re-entering its static initializer aborts
+         juce::File logFile = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("BespokeSynth").getChildFile("log.txt");
+         logFile.getParentDirectory().createDirectory();
+         sLogFile = fopen(logFile.getFullPathName().toRawUTF8(), "w");
+      }
+      if (sLogFile != nullptr)
+      {
+         fprintf(sLogFile, "%s\n", output.c_str());
+         fflush(sLogFile);
+      }
+   }
+#endif
    if (mSendToBespokeConsole)
       TheSynth->LogEvent(output, kLogEventType_Verbose);
 }

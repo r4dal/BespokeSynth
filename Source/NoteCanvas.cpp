@@ -34,6 +34,7 @@
 #include "CanvasTimeline.h"
 #include "CanvasScrollbar.h"
 #include "FillSaveDropdown.h"
+#include "UserPrefs.h"
 
 #include "juce_gui_basics/juce_gui_basics.h"
 
@@ -64,6 +65,7 @@ void NoteCanvas::CreateUIControls()
    mFreeRecordCheckbox = new Checkbox(this, "free rec", 90, 5, &mFreeRecord);
    mNumMeasuresSlider = new IntSlider(this, "measures", 5, 25, 100, 15, &mNumMeasures, 1, 16);
    mShowIntervalsCheckbox = new Checkbox(this, "show chord intervals", 160, 25, &mShowIntervals);
+   mClearButton = new ClickButton(this, "clear", 295, 25);
 
    mIntervalSelector = new DropdownList(this, "interval", 110, 25, (int*)(&mInterval));
    mIntervalSelector->AddLabel("4n", kInterval_4n);
@@ -110,9 +112,12 @@ void NoteCanvas::PlayNote(NoteMessage note)
    if (!mEnabled || !mRecord)
       return;
 
+   // with swing applied, this converts the real-time position to its straight-grid position
+   double pos = AdjustPos(GetCurPos(note.time));
+
    if (mInputNotes[note.pitch]) //handle note-offs or retriggers
    {
-      double endPos = GetCurPos(note.time);
+      double endPos = pos;
       if (mInputNotes[note.pitch]->GetStart() > endPos)
          endPos += 1; //wrap
       mInputNotes[note.pitch]->SetEnd(endPos);
@@ -124,7 +129,7 @@ void NoteCanvas::PlayNote(NoteMessage note)
       if (mFreeRecord && mFreeRecordStartMeasure == -1)
          mFreeRecordStartMeasure = TheTransport->GetMeasure(note.time);
 
-      double measurePos = GetCurPos(note.time) * mNumMeasures;
+      double measurePos = pos * mNumMeasures;
       NoteCanvasElement* element = AddNote(measurePos, note.pitch, note.velocity, 1 / mCanvas->GetNumCols(), note.voiceIdx, note.modulation);
       mInputNotes[note.pitch] = element;
       FitNotes(false, true);
@@ -182,7 +187,8 @@ void NoteCanvas::OnTransportAdvanced(float amount)
    //   cursorPlayTime += Transport::sEventEarlyMs;
    //else
    cursorPlayTime += amount * TheTransport->MsPerBar();
-   double curPos = GetCurPos(cursorPlayTime);
+   double realCurPos = GetCurPos(cursorPlayTime); //real-time position, for timing math
+   double curPos = AdjustPos(realCurPos); //straight-grid position, for looking up notes
 
    mCanvas->FillElementsAt(curPos, mNoteChecker);
    for (int i = 0; i < 128; ++i)
@@ -197,7 +203,7 @@ void NoteCanvas::OnTransportAdvanced(float amount)
          //note off
          if (mCurrentNotes[pitch])
          {
-            double cursorAdvanceSinceEvent = curPos - mCurrentNotes[pitch]->GetEnd();
+            double cursorAdvanceSinceEvent = realCurPos - UnadjustPos(mCurrentNotes[pitch]->GetEnd());
             if (cursorAdvanceSinceEvent < 0)
                cursorAdvanceSinceEvent += 1;
             double time = cursorPlayTime - cursorAdvanceSinceEvent * TheTransport->MsPerBar() * mNumMeasures;
@@ -212,7 +218,7 @@ void NoteCanvas::OnTransportAdvanced(float amount)
          //note on
          NoteCanvasElement* note = static_cast<NoteCanvasElement*>(mNoteChecker[i]);
          assert(note);
-         double cursorAdvanceSinceEvent = curPos - note->GetStart();
+         double cursorAdvanceSinceEvent = realCurPos - UnadjustPos(note->GetStart());
          if (cursorAdvanceSinceEvent < 0)
             cursorAdvanceSinceEvent += 1;
          double time = cursorPlayTime - cursorAdvanceSinceEvent * TheTransport->MsPerBar() * mNumMeasures;
@@ -259,7 +265,39 @@ void NoteCanvas::OnTransportAdvanced(float amount)
 double NoteCanvas::GetCurPos(double time) const
 {
    int loopMeasures = MAX(1, int(mCanvas->mLoopEnd - mCanvas->mLoopStart));
-   return (((TheTransport->GetMeasure(time) % loopMeasures) + TheTransport->GetMeasurePos(time)) + mCanvas->mLoopStart) / mCanvas->GetLength();
+   int currentMeasure = TheTransport->GetMeasure(time) % loopMeasures;
+   double measurePos = TheTransport->GetMeasurePos(time);
+   return (currentMeasure + measurePos + mCanvas->mLoopStart) / mCanvas->GetLength();
+}
+
+double NoteCanvas::AdjustPos(double pos) const
+{
+   if (mApplySwing)
+   {
+      double measureTime = pos * mCanvas->GetLength();
+      int measure = int(measureTime);
+      double measurePos = measureTime - measure;
+      return (measure + TheTransport->Swing(measurePos)) / mCanvas->GetLength();
+   }
+   else
+   {
+      return pos;
+   }
+}
+
+double NoteCanvas::UnadjustPos(double pos) const
+{
+   if (mApplySwing)
+   {
+      double measureTime = pos * mCanvas->GetLength();
+      int measure = int(measureTime);
+      double measurePos = measureTime - measure;
+      return (measure + TheTransport->Unswing(measurePos)) / mCanvas->GetLength();
+   }
+   else
+   {
+      return pos;
+   }
 }
 
 void NoteCanvas::UpdateNumColumns()
@@ -358,6 +396,17 @@ bool NoteCanvas::OnAbletonGridControl_InputThread(IAbletonGridDevice* abletonGri
       return true;
    }*/
 
+   if (IsInAbletonGridFocusMode())
+   {
+      IAbletonGridController* pitchContextGrid = dynamic_cast<IAbletonGridController*>(mPitchContextInterface);
+      if (pitchContextGrid != nullptr)
+      {
+         bool handled = pitchContextGrid->OnAbletonGridControl_InputThread(abletonGrid, controlIndex, midiValue);
+         if (handled)
+            return true;
+      }
+   }
+
    if (mGridKeyboardInterface != nullptr)
    {
       int pressedPitch = -1;
@@ -370,6 +419,22 @@ bool NoteCanvas::OnAbletonGridControl_InputThread(IAbletonGridDevice* abletonGri
          if (pitch >= 0 && pitch <= 127)
          {
             pressedPitch = pitch;
+         }
+         else
+         {
+            int drumContextPitch = mGridKeyboardInterface->GridToPitch(gridX - 4, gridY);
+            if (drumContextPitch >= 0 && drumContextPitch <= 127)
+            {
+               if (midiValue > 0 || drumContextPitch == mEditCurrentPitchContext)
+               {
+                  if (midiValue == 0) //we released the button for what was the current context
+                     drumContextPitch = -1;
+
+                  mEditCurrentPitchContext = drumContextPitch;
+                  if (mPitchContextInterface)
+                     mPitchContextInterface->SetPitchContext(mEditCurrentPitchContext);
+               }
+            }
          }
       }
 
@@ -442,6 +507,17 @@ bool NoteCanvas::OnAbletonGridControl_InputThread(IAbletonGridDevice* abletonGri
 
 bool NoteCanvas::OnAbletonGridControl(IAbletonGridDevice* abletonGrid, int controlIndex, float midiValue)
 {
+   if (IsInAbletonGridFocusMode())
+   {
+      IAbletonGridController* pitchContextGrid = dynamic_cast<IAbletonGridController*>(mPitchContextInterface);
+      if (pitchContextGrid != nullptr)
+      {
+         bool handled = pitchContextGrid->OnAbletonGridControl(abletonGrid, controlIndex, midiValue);
+         if (handled)
+            return true;
+      }
+   }
+
    if (!mCurrentEditElements.empty())
    {
       if (controlIndex == AbletonDevice::kVolumeEncoderTurn ||
@@ -727,7 +803,8 @@ bool NoteCanvas::OnAbletonGridControl(IAbletonGridDevice* abletonGrid, int contr
       return true;
    }
 
-   if (mGridKeyboardInterface->OnAbletonGridControl(abletonGrid, controlIndex, midiValue))
+   if (mGridKeyboardInterface != nullptr &&
+       mGridKeyboardInterface->OnAbletonGridControl(abletonGrid, controlIndex, midiValue))
       return true;
 
    return false;
@@ -847,28 +924,34 @@ void NoteCanvas::UpdateAbletonGridLeds(IAbletonGridDevice* abletonGrid)
 
       mGridKeyboardInterface->UpdateAbletonGridLeds(abletonGrid);
 
-      AbletonMoveControl* abletonMove = dynamic_cast<AbletonMoveControl*>(abletonGrid); //TODO(Ryan) make this not specific to move
-      for (int x = 0; x < abletonMove->GetGridNumCols(); ++x)
+      for (int x = 0; x < abletonGrid->GetGridNumCols(); ++x)
       {
-         for (int y = 0; y < abletonMove->GetGridNumRows(); ++y)
+         for (int y = 0; y < abletonGrid->GetGridNumRows(); ++y)
          {
             int pitch = mGridKeyboardInterface->GridToPitch(x, y);
-            int ledIndex = x + (abletonMove->GetGridNumRows() - 1 - y) * abletonMove->GetGridNumCols() + abletonMove->GetGridStartIndex();
+            int ledIndex = x + (abletonGrid->GetGridNumRows() - 1 - y) * abletonGrid->GetGridNumCols() + abletonGrid->GetGridStartIndex();
 
-            if (pitch > 0 && pitch < (int)mPitchMuted.size() && mPitchMuted[pitch])
-               abletonMove->SetLed(ledIndex, AbletonDevice::kColorDarkRed);
+            if (pitch >= 0 && pitch < (int)mPitchMuted.size() && mPitchMuted[pitch])
+               abletonGrid->SetLed(ledIndex, AbletonDevice::kColorDarkRed);
 
             int flashColor = -1;
             if (pitch == mEditCurrentPitchContext)
                flashColor = AbletonDevice::kColorLightBlue;
-            abletonMove->SetLedFlashColor(ledIndex, flashColor);
+            abletonGrid->SetLedFlashColor(ledIndex, flashColor);
+
+            if (pitch < 0)
+            {
+               int drumContextPitch = mGridKeyboardInterface->GridToPitch(x - 4, y);
+               if (drumContextPitch >= 0 && drumContextPitch == mEditCurrentPitchContext)
+                  abletonGrid->SetLed(ledIndex, AbletonDevice::kColorLightBlue);
+            }
          }
       }
    }
 
    if (abletonGrid->GetAbletonDeviceType() == AbletonDeviceType::Move)
    {
-      float curPos = GetCurPos(gTime);
+      float curPos = AdjustPos(GetCurPos(gTime));
       const auto& elements = mCanvas->GetElements();
       int stepsPerMeasure = TheTransport->CountInStandardMeasure(mInterval) * TheTransport->GetTimeSigTop() / TheTransport->GetTimeSigBottom();
       int totalNumSteps = stepsPerMeasure * mNumMeasures;
@@ -1048,7 +1131,7 @@ void NoteCanvas::DrawModule()
    }
    ofPopStyle();
 
-   mCanvas->SetCursorPos(GetCurPos(gTime));
+   mCanvas->SetCursorPos(AdjustPos(GetCurPos(gTime)));
 
    mCanvas->Draw();
    mCanvasTimeline->Draw();
@@ -1128,6 +1211,7 @@ void NoteCanvas::DrawModule()
    mQuantizeButton->Draw();
    mSaveMidiButton->Draw();
    mLoadMidiButton->Draw();
+   mClearButton->Draw();
    mLoadMidiTrackEntry->Draw();
    //mClipButton->Draw();
    mPlayCheckbox->Draw();
@@ -1315,15 +1399,15 @@ void NoteCanvas::LoadMidi()
    String file_pattern = "*.mid;*.midi";
    if (File::areFileNamesCaseSensitive())
       file_pattern += ";" + file_pattern.toUpperCase();
-   FileChooser chooser("Load midi", File(ofToDataPath("")), file_pattern, true, false, TheSynth->GetFileChooserParent());
-   if (chooser.browseForFileToOpen())
+
+   auto onChosen = [this](const juce::FileChooser& chooser)
    {
       bool wasPlaying = mPlay;
       mPlay = false;
 
       Clear(NextBufferTime(false));
       SetNumMeasures(1);
-      File file = chooser.getResult();
+      File file = GetChosenFileForReading(chooser);
       FileInputStream inputStream(file);
       MidiFile midifile;
       if (midifile.readFrom(inputStream))
@@ -1357,7 +1441,8 @@ void NoteCanvas::LoadMidi()
       }
 
       mPlay = wasPlaying;
-   }
+   };
+   BrowseForFileToOpen("Load midi", File(ofToDataPath("")), file_pattern, onChosen);
 }
 
 void NoteCanvas::SaveMidi()
@@ -1365,8 +1450,7 @@ void NoteCanvas::SaveMidi()
    using namespace juce;
    constexpr static int ticksPerQuarterNote = 960;
 
-   FileChooser chooser("Save midi", File(ofToDataPath("midi")), "*.mid", true, false, TheSynth->GetFileChooserParent());
-   if (chooser.browseForFileToSave(true))
+   auto onChosen = [this](const juce::FileChooser& chooser)
    {
       MidiFile midifile;
       midifile.setTicksPerQuarterNote(ticksPerQuarterNote);
@@ -1390,11 +1474,15 @@ void NoteCanvas::SaveMidi()
          track1.addEvent(messageOff);
       }
       midifile.addTrack(track1);
-      std::string savePath = chooser.getResult().getFullPathName().toStdString();
-      File f(savePath);
-      FileOutputStream out(f);
-      midifile.writeTo(out);
-   }
+      SaveTarget target(chooser);
+      {
+         File f(target.GetWritePath());
+         FileOutputStream out(f);
+         midifile.writeTo(out);
+      }
+      target.Commit();
+   };
+   BrowseForFileToSave("Save midi", File(ofToDataPath("midi")), "*.mid", onChosen);
 }
 
 void NoteCanvas::CheckboxUpdated(Checkbox* checkbox, double time)
@@ -1440,6 +1528,9 @@ void NoteCanvas::ButtonClicked(ClickButton* button, double time)
 
    if (button == mSaveMidiButton)
       SaveMidi();
+
+   if (button == mClearButton)
+      mCanvas->Clear();
 }
 
 void NoteCanvas::FloatSliderUpdated(FloatSlider* slider, float oldVal, double time)
@@ -1469,6 +1560,7 @@ void NoteCanvas::LoadLayout(const ofxJSONElement& moduleInfo)
    mModuleSaveData.LoadFloat("canvasheight", moduleInfo, 200, 40, 99999, K(isTextField));
    mModuleSaveData.LoadString("grid_keyboard_interface", moduleInfo, "", FillDropdown<LaunchpadKeyboard*>);
    mModuleSaveData.LoadString("pitch_context_interface", moduleInfo, "", FillDropdown<IPitchContextInterface*>);
+   mModuleSaveData.LoadBool("apply_swing", moduleInfo, true);
 
    SetUpFromSaveData();
 }
@@ -1481,6 +1573,7 @@ void NoteCanvas::SetUpFromSaveData()
    mGridKeyboardInterface = dynamic_cast<LaunchpadKeyboard*>(gridKeyboardInterface);
    IDrawableModule* pitchContextInterface = TheSynth->FindModule(mModuleSaveData.GetString("pitch_context_interface"), false);
    mPitchContextInterface = dynamic_cast<IPitchContextInterface*>(pitchContextInterface);
+   mApplySwing = mModuleSaveData.GetBool("apply_swing");
 }
 
 void NoteCanvas::SaveLayout(ofxJSONElement& moduleInfo)
@@ -1504,6 +1597,13 @@ void NoteCanvas::SaveState(FileStreamOut& out)
 void NoteCanvas::LoadState(FileStreamIn& in, int rev)
 {
    IDrawableModule::LoadState(in, rev);
+
+   // don't enable swing by default in older saves
+   if (rev < 1)
+   {
+      mApplySwing = false;
+      mModuleSaveData.SetBool("apply_swing", false);
+   }
 
    mCanvas->LoadState(in);
 }

@@ -33,6 +33,48 @@
 #include "IModulator.h"
 #include "Push2Control.h"
 
+namespace
+{
+   constexpr float kDragDampBase = 1.015f;
+
+   float IndicatorLineWidth(bool dragging, float precision)
+   {
+      //thinner indicator line while dragging with higher precision
+      return dragging ? std::max(2.0f * powf(precision, .5f), .3f) : 2.0f;
+   }
+}
+
+namespace PrecisionDrag
+{
+   float Damp(float distance)
+   {
+      return 1.0f / powf(kDragDampBase, fabsf(distance));
+   }
+
+   //the slider position is the cursor position plus an offset.
+   //movement along the slider while away from it grows the offset (so the slider moves slower than the cursor),
+   //and moving back toward the slider shrinks the offset proportionally, so that returning to the
+   //slider's row puts the slider back under the cursor.
+   //the virtual position (cursor + offset) can go past the ends of the slider, and the returned position is clamped,
+   //so after overshooting min/max the value doesn't change until you drag back to where it hit the end.
+   float Apply(float& offset, float cursorPos, float lastCursorPos, float distance, float lastDistance, float fineTuneFactor, bool allowReelIn)
+   {
+      float damp = Damp(distance);
+
+      //slider should move by the damped cursor movement, but the cursor's own movement is already accounted for
+      offset += (cursorPos - lastCursorPos) * (damp * fineTuneFactor - 1.0f);
+
+      if (allowReelIn && fabsf(distance) < fabsf(lastDistance))
+      {
+         float lastWeight = 1.0f - Damp(lastDistance);
+         if (lastWeight > 0)
+            offset *= (1.0f - damp) / lastWeight;
+      }
+
+      return ofClamp(cursorPos + offset, 0.0f, 1.0f);
+   }
+}
+
 FloatSlider::FloatSlider(IFloatSliderListener* owner, const char* label, int x, int y, int w, int h, float* var, float min, float max, int digits /* = -1 */)
 : mVar(var)
 , mWidth(w)
@@ -68,7 +110,7 @@ FloatSlider::~FloatSlider()
 void FloatSlider::Init()
 {
    if (mVar)
-      mOriginalValue = *mVar;
+      mDefaultValue = *mVar;
 }
 
 FloatSliderLFOControl* FloatSlider::AcquireLFO()
@@ -193,7 +235,7 @@ void FloatSlider::Render()
          ofSetColor(255, 255, 0, gModuleDrawAlpha);
       float val = ofClamp(*mVar, mMin, mMax);
       screenPos = mX + 1 + (mWidth - 2) * ValToPos(val, false);
-      ofSetLineWidth(2);
+      ofSetLineWidth(IndicatorLineWidth(mMouseDown, mDragPrecision));
       ofLine(screenPos, mY + 1, screenPos, mY + mHeight - 1); //value bar
       ofPopStyle();
    }
@@ -312,6 +354,19 @@ void FloatSlider::DisplayLFOControl()
    }
 }
 
+namespace
+{
+   //returns true if this click is the second click of a double-click at roughly the same spot
+   bool CheckDoubleClick(double& lastClickTime, const ofVec2f& lastClickPos, float x, float y)
+   {
+      const double kDoubleClickMs = 300;
+      const float kMaxDistance = 4;
+      bool isDoubleClick = gTime - lastClickTime < kDoubleClickMs && lastClickPos.distanceSquared(ofVec2f(x, y)) < kMaxDistance * kMaxDistance;
+      lastClickTime = isDoubleClick ? -9999 : gTime;
+      return isDoubleClick;
+   }
+}
+
 void FloatSlider::OnClicked(float x, float y, bool right)
 {
    if (right)
@@ -347,9 +402,15 @@ void FloatSlider::OnClicked(float x, float y, bool right)
       return;
    }
 
-   mFineRefX = ofMap(ValToPos(*GetModifyValue(), false), 0.0f, 1.0f, mX + 1, mX + mWidth - 1, true) - mX;
+   if (CheckDoubleClick(mLastClickTime, mClickStartPos, x, y))
+   {
+      ResetToDefault();
+      return;
+   }
+
    mRefY = y;
-   SetValueForMouse(x, y);
+   mClickStartPos.set(x, y);
+   SetValueForMouse(x, y, false);
    mMouseDown = true;
    mTouching = true;
    UpdateTouching();
@@ -360,7 +421,7 @@ void FloatSlider::MouseReleased()
    if (mMouseDown)
       mTouching = false;
    mMouseDown = false;
-   mRefY = -999;
+   mRefY = FLT_MAX;
    if (mRelative && (mModulator == nullptr || mModulator->Active() == false))
       SetValue(0, NextBufferTime(false));
 }
@@ -369,29 +430,41 @@ bool FloatSlider::MouseMoved(float x, float y)
 {
    CheckHover(x, y);
    if (mMouseDown)
-      SetValueForMouse(x, y);
+      SetValueForMouse(x, y, true);
    return mMouseDown;
 }
 
-void FloatSlider::SetValueForMouse(float x, float y)
+void FloatSlider::SetValueForMouse(float x, float y, bool drag)
 {
    float* var = GetModifyValue();
-   float fX = x;
-   if (TheSynth->IsKeyModifierComboHeld(KeyModifierCombo::FineTune))
+   bool fineTune = TheSynth->IsKeyModifierComboHeld(KeyModifierCombo::FineTune);
+   float cursorPos = (x - 1) / (mWidth - 2);
+   bool isAdjustingModulator = mModulator && mModulator->Active() && mModulator->CanAdjustRange();
+
+   if (!drag)
    {
-      if (mFineRefX == -999)
-      {
-         mFineRefX = x;
-      }
-      float precision = mShowDigits != -1 ? 100 : 10;
-      fX = mFineRefX + (fX - mFineRefX) / precision;
+      //fine tune clicks start from the current value rather than jumping to the cursor
+      if (fineTune)
+         mDragOffset = ValToPos(*var, false) - cursorPos;
+      else
+         mDragOffset = 0;
+      mLastDragPos.set(x, y);
    }
-   else
-   {
-      mFineRefX = -999;
-   }
+
+   float fineTuneFactor = 1.0f;
+   if (fineTune)
+      fineTuneFactor /= mShowDigits != -1 ? 100 : 10;
+
+   //vertical drag adjusts the modulation range when adjusting a modulator, so don't use it for precision
+   float dy = isAdjustingModulator ? 0 : y - mClickStartPos.y;
+   float lastDy = isAdjustingModulator ? 0 : mLastDragPos.y - mClickStartPos.y;
+
+   float lastCursorPos = (mLastDragPos.x - 1) / (mWidth - 2);
+   float pos = PrecisionDrag::Apply(mDragOffset, cursorPos, lastCursorPos, dy, lastDy, fineTuneFactor, !fineTune);
+   mDragPrecision = PrecisionDrag::Damp(dy) * fineTuneFactor;
+
    float oldVal = *var;
-   float pos = ofMap(fX + mX, mX + 1, mX + mWidth - 1, 0.0f, 1.0f);
+   mLastDragPos.set(x, y);
 
    if (AdjustSmooth())
    {
@@ -403,7 +476,7 @@ void FloatSlider::SetValueForMouse(float x, float y)
    *var = PosToVal(pos, false);
    if (mRelative && (mModulator == nullptr || mModulator->Active() == false))
    {
-      if (!mTouching || mRelativeOffset == -999)
+      if (!mTouching || mRelativeOffset == FLT_MAX)
       {
          mRelativeOffset = *var;
          *var = 0;
@@ -420,7 +493,7 @@ void FloatSlider::SetValueForMouse(float x, float y)
       mOwner->FloatSliderUpdated(this, oldVal, NextBufferTime(false));
    }
 
-   if (mModulator && mModulator->Active() && mModulator->CanAdjustRange())
+   if (isAdjustingModulator)
    {
       float move = (y - mRefY) * -.003f;
       float change = move * (mMax - mMin);
@@ -461,7 +534,7 @@ void FloatSlider::SetFromMidiCC(float slider, double time, SetValueMethod setVal
       float adjustAmount = newValue - currentValue;
       const float kDetentDelayTimeMs = 100;
       if (time < mLastHitDetentTimeMs + kDetentDelayTimeMs &&
-          ((adjustAmount > 0 && mLastAdjustdDirection > 0) || (adjustAmount < 0 && mLastAdjustdDirection < 0)))
+          ((adjustAmount > 0 && mLastAdjustedDirection > 0) || (adjustAmount < 0 && mLastAdjustedDirection < 0)))
       {
          mLastHitDetentTimeMs = time;
          return;
@@ -567,13 +640,13 @@ void FloatSlider::SetValue(float value, double time, bool forceUpdate /*= false*
 
    float adjustAmount = value - oldVal;
    if (adjustAmount > 0)
-      mLastAdjustdDirection = 1;
+      mLastAdjustedDirection = 1;
    else
-      mLastAdjustdDirection = -1;
+      mLastAdjustedDirection = -1;
 
    if (mRelative)
    {
-      if (!mTouching || mRelativeOffset == -999)
+      if (!mTouching || mRelativeOffset == FLT_MAX)
       {
          mRelativeOffset = value;
          value = 0;
@@ -600,7 +673,7 @@ void FloatSlider::UpdateTouching()
    {
       if (!mTouching)
          SetValue(0, NextBufferTime(false));
-      mRelativeOffset = -999;
+      mRelativeOffset = FLT_MAX;
    }
 }
 
@@ -724,16 +797,16 @@ void FloatSlider::Increment(float amount)
       SetValue(val, NextBufferTime(false));
 }
 
-void FloatSlider::ResetToOriginal()
+void FloatSlider::ResetToDefault()
 {
-   SetValue(mOriginalValue, NextBufferTime(false));
+   SetValue(mDefaultValue, NextBufferTime(false));
 }
 
 void FloatSlider::CopyBehaviorFrom(FloatSlider* slider)
 {
    mMode = slider->mMode;
    mDetents = slider->mDetents;
-   mOriginalValue = slider->mOriginalValue;
+   mDefaultValue = slider->mDefaultValue;
 }
 
 void FloatSlider::AddDetent(float value)
@@ -927,7 +1000,7 @@ IntSlider::IntSlider(IIntSliderListener* owner, const char* label, int x, int y,
 , mMax(max)
 , mMouseDown(false)
 , mOwner(owner)
-, mOriginalValue(0)
+, mDefaultValue(0)
 , mSliderVal(0)
 , mShowName(true)
 , mIntEntry(nullptr)
@@ -956,7 +1029,7 @@ IntSlider::~IntSlider()
 void IntSlider::Init()
 {
    if (mVar)
-      mOriginalValue = *mVar;
+      mDefaultValue = *mVar;
 }
 
 void IntSlider::Poll()
@@ -1015,6 +1088,7 @@ void IntSlider::Render()
    else
       ofSetColor(30, 30, 30, gModuleDrawAlpha);
    float xpos = mX + 1 + (mWidth - 2) * ((val - mMin) / float(mMax - mMin));
+   ofSetLineWidth(IndicatorLineWidth(mMouseDown, mDragPrecision));
    ofLine(xpos, mY + 1, xpos, mY + mHeight - 1);
 
    ofPopStyle();
@@ -1129,40 +1203,58 @@ void IntSlider::OnClicked(float x, float y, bool right)
       return;
    }
 
-   SetValueForMouse(x, y);
+   if (CheckDoubleClick(mLastClickTime, mClickStartPos, x, y))
+   {
+      ResetToDefault();
+      return;
+   }
+
+   mClickStartPos.set(x, y);
+   SetValueForMouse(x, y, false);
    mMouseDown = true;
+}
+
+void IntSlider::MouseReleased()
+{
+   if (mMouseDown)
+      CalcSliderVal();
+   mMouseDown = false;
 }
 
 bool IntSlider::MouseMoved(float x, float y)
 {
    CheckHover(x, y);
    if (mMouseDown)
-      SetValueForMouse(x, y);
+      SetValueForMouse(x, y, true);
    return mMouseDown;
 }
 
-void IntSlider::SetValueForMouse(float x, float y)
+void IntSlider::SetValueForMouse(float x, float y, bool drag)
 {
    int oldVal = *mVar;
-   float fX = x;
-   if (TheSynth->IsKeyModifierComboHeld(KeyModifierCombo::FineTune))
+   bool fineTune = TheSynth->IsKeyModifierComboHeld(KeyModifierCombo::FineTune);
+   float cursorPos = (x - 1) / (mWidth - 2);
+
+   if (!drag)
    {
-      if (mFineRefX == -999)
-      {
-         mFineRefX = x;
-      }
-      fX = mFineRefX + (fX - mFineRefX) / 10;
-   }
-   else
-   {
-      mFineRefX = -999;
+      //fine tune clicks start from the current value rather than jumping to the cursor
+      if (fineTune)
+         mDragOffset = mSliderVal - cursorPos;
+      else
+         mDragOffset = 0;
+      mLastDragPos.set(x, y);
    }
 
-   *mVar = (int)round(ofMap(fX + mX, mX + 1, mX + mWidth - 1, mMin, mMax));
-   *mVar = ofClamp(*mVar, mMin, mMax);
+   float fineTuneFactor = fineTune ? .1f : 1.0f;
+   float lastCursorPos = (mLastDragPos.x - 1) / (mWidth - 2);
+   mSliderVal = PrecisionDrag::Apply(mDragOffset, cursorPos, lastCursorPos, y - mClickStartPos.y, mLastDragPos.y - mClickStartPos.y, fineTuneFactor, !fineTune);
+   mDragPrecision = PrecisionDrag::Damp(y - mClickStartPos.y) * fineTuneFactor;
+   mLastDragPos.set(x, y);
+
+   *mVar = ofClamp((int)round(ofLerp(mMin, mMax, mSliderVal)), mMin, mMax);
    if (oldVal != *mVar)
    {
-      CalcSliderVal();
+      mLastSetValue = *mVar;
       mOwner->IntSliderUpdated(this, oldVal, NextBufferTime(false));
    }
 }
@@ -1229,9 +1321,9 @@ void IntSlider::Increment(float amount)
       SetValue(val, NextBufferTime(false));
 }
 
-void IntSlider::ResetToOriginal()
+void IntSlider::ResetToDefault()
 {
-   SetValue(mOriginalValue, NextBufferTime(false));
+   SetValue(mDefaultValue, NextBufferTime(false));
 }
 
 bool IntSlider::CheckNeedsDraw()

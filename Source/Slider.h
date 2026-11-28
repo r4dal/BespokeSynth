@@ -30,6 +30,17 @@
 #include "Ramp.h"
 #include "IAudioPoller.h"
 
+//dragging far away from a slider increases its precision
+namespace PrecisionDrag
+{
+   //how much movement along the slider is scaled down at a given distance away from it (1 at the slider, approaching 0 far away)
+   float Damp(float distance);
+
+   //moves a slider for a drag. positions are normalized (0-1 along the slider), distances are away from the slider, perpendicular to it.
+   //returns the new (clamped) slider position, and updates offset
+   float Apply(float& offset, float cursorPos, float lastCursorPos, float distance, float lastDistance, float fineTuneFactor, bool allowReelIn);
+}
+
 class FloatSlider;
 class FloatSliderLFOControl;
 class IModulator;
@@ -108,6 +119,7 @@ public:
    Mode GetMode() const { return mMode; }
    void AddDetent(float value);
    void RemoveDetent(float value);
+   const std::vector<float>& GetDetents() const { return mDetents; }
 
    bool CheckNeedsDraw() override;
 
@@ -125,7 +137,9 @@ public:
    }
    void Double() override;
    void Halve() override;
-   void ResetToOriginal() override;
+   void ResetToDefault() override;
+   void SetDefaultValue(float value) override { mDefaultValue = value; }
+   float GetDefaultValue() const override { return mDefaultValue; }
    void Poll() override;
    void Increment(float amount) override;
 
@@ -152,7 +166,7 @@ protected:
 
 private:
    void OnClicked(float x, float y, bool right) override;
-   void SetValueForMouse(float x, float y);
+   void SetValueForMouse(float x, float y, bool drag);
    float* GetModifyValue();
    bool AdjustSmooth() const;
    void SmoothUpdated();
@@ -166,18 +180,22 @@ private:
    float mModulatorMin;
    float mModulatorMax;
    bool mMouseDown{ false };
-   int mFineRefX{ -999 };
-   int mRefY{ -999 };
+   float mRefY{ FLT_MAX };
+   ofVec2f mClickStartPos{ FLT_MAX, FLT_MAX };
+   double mLastClickTime{ -9999 };
+   ofVec2f mLastDragPos{ FLT_MAX, FLT_MAX };
+   float mDragOffset{ 0 };
+   float mDragPrecision{ 1 };
    int mShowDigits;
    int mTextAlpha{ 255 };
    IFloatSliderListener* mOwner{ nullptr };
    FloatSliderLFOControl* mLFOControl{ nullptr };
    IModulator* mModulator{ nullptr };
    bool mRelative{ false };
-   float mRelativeOffset{ -999 };
+   float mRelativeOffset{ FLT_MAX };
    bool mClamped{ true };
    Mode mMode{ Mode::kNormal };
-   float mOriginalValue{ 0 };
+   float mDefaultValue{ 0 };
    std::string mMinValueDisplay{ "" };
    std::string mMaxValueDisplay{ "" };
    bool mShowName{ true };
@@ -193,7 +211,7 @@ private:
    float* mLastComputeCacheValue;
    std::vector<float> mDetents;
    double mLastHitDetentTimeMs{ 0 };
-   int mLastAdjustdDirection{ 0 };
+   int mLastAdjustedDirection{ 0 };
    ofColor mBaseLineColour{ 255, 0, 0 };
 
    float mLastDisplayedValue{ std::numeric_limits<float>::max() };
@@ -225,7 +243,7 @@ public:
    void SetVar(int* var) { mVar = var; }
    void Render() override;
    bool MouseMoved(float x, float y) override;
-   void MouseReleased() override { mMouseDown = false; }
+   void MouseReleased() override;
    bool IsMouseDown() const override { return mMouseDown; }
    int GetMin() const { return mMin; }
    int GetMax() const { return mMax; }
@@ -270,7 +288,9 @@ public:
    void Double() override;
    void Halve() override;
    void Increment(float amount) override;
-   void ResetToOriginal() override;
+   void ResetToDefault() override;
+   void SetDefaultValue(float value) override { mDefaultValue = value; }
+   float GetDefaultValue() const override { return mDefaultValue; }
    void Poll() override;
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, bool shouldSetValue = true) override;
@@ -289,7 +309,7 @@ private:
       width = mWidth;
       height = mHeight;
    }
-   void SetValueForMouse(float x, float y);
+   void SetValueForMouse(float x, float y, bool drag);
    void CalcSliderVal();
 
    int mWidth;
@@ -298,9 +318,13 @@ private:
    int mMin;
    int mMax;
    bool mMouseDown;
-   int mOriginalValue;
+   int mDefaultValue;
    IIntSliderListener* mOwner;
-   int mFineRefX{ -999 };
+   ofVec2f mClickStartPos{ FLT_MAX, FLT_MAX };
+   double mLastClickTime{ -9999 };
+   ofVec2f mLastDragPos{ FLT_MAX, FLT_MAX };
+   float mDragOffset{ 0 };
+   float mDragPrecision{ 1 };
 
    int mLastDisplayedValue;
    int mLastSetValue;

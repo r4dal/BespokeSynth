@@ -86,6 +86,7 @@ void ClickButton::UpdateWidth()
          mDynamicTooltip = "";
       }
       SetMaxDisplayNameWidth(mWidth - nonStringSpace);
+      mTextWidth = mWidth;
    }
 }
 
@@ -120,7 +121,9 @@ void ClickButton::Render()
    if (mDisplayStyle == ButtonDisplayStyle::kText)
    {
       ofSetColor(textColor);
-      DrawTextNormal(GetDisplayName(), iX + 2, iY + 12);
+      float textX = iX + 2 + (mWidth - mTextWidth) / 2;
+      float textY = iY + 12 + (mHeight - 15) / 2;
+      DrawTextNormal(GetDisplayName(), textX, textY);
    }
    else if (mDisplayStyle == ButtonDisplayStyle::kPlay)
    {

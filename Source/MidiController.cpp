@@ -38,6 +38,7 @@
 #include "MidiCapturer.h"
 #include "ScriptModule.h"
 #include "Push2Control.h"
+#include "ControlSurface.h"
 #include "QwertyController.h"
 
 using namespace juce;
@@ -343,7 +344,8 @@ void MidiController::OnTransportAdvanced(float amount)
       }
       else
       {
-         playTime = gTime + (note->mTimestampMs - firstNoteTimestampMs);
+         //clamp to one buffer, so a backlog (e.g. from while audio was paused) doesn't get replayed spread out over time
+         playTime = gTime + std::min(note->mTimestampMs - firstNoteTimestampMs, gBufferSizeMs);
          if (playTime <= lastPlayTime)
             playTime += .01; //hack to handle note on/off in the same frame
       }
@@ -401,6 +403,11 @@ void MidiController::OnMidiNote(MidiNote& note)
    }
 
    MidiReceived(kMidiMessage_Note, note.mPitch, note.mVelocity / 127.0f, note.mVelocity, note.mChannel);
+
+   //the queue only drains while audio is running, so don't let note-ons pile up while paused and then all play at once on resume.
+   //note-offs still get queued, so notes held when pausing don't get stuck.
+   if (TheSynth->IsAudioPaused() && note.mVelocity > 0)
+      return;
 
    mQueuedMessageMutex.lock();
    mQueuedNotes.push_back(note);
@@ -513,6 +520,7 @@ void MidiController::MidiReceived(MidiMessageType messageType, int control, floa
    mLastActivityBound = false;
    //if (value > 0)
    mLastActivityTime = gTime;
+   mLastActivityValue = value;
 
    GetLayoutControl(control, messageType).mLastActivityTime = gTime;
    GetLayoutControl(control, messageType).mLastValue = value;
@@ -562,6 +570,16 @@ void MidiController::MidiReceived(MidiMessageType messageType, int control, floa
       return;
    }
 
+   if (ControlSurface::sBindToUIControl)
+   {
+      AddControlConnection(messageType, control, channel, ControlSurface::sBindToUIControl);
+      sLastBoundControlTime = gTime;
+      sLastBoundUIControl = ControlSurface::sBindToUIControl;
+      sLastBoundUIControl->StartBeacon();
+      ControlSurface::sBindToUIControl = nullptr;
+      return;
+   }
+
    if (mBindMode && gHoveredUIControl && (GetKeyModifiers() == kModifier_Shift))
    {
       if (messageType == kMidiMessage_Control &&
@@ -604,6 +622,7 @@ void MidiController::MidiReceived(MidiMessageType messageType, int control, floa
          mLastActivityBound = true;
          //if (value > 0)
          connection->mLastActivityTime = gTime;
+         connection->mLastActivityValue = value;
 
          IUIControl* uicontrol = connection->GetUIControl();
          if (uicontrol == nullptr)
@@ -1020,7 +1039,10 @@ void MidiController::DrawModule()
          ofSetColor(0, 255, 0, 255 * (1 - (gTime - mLastActivityTime) / 200));
       else
          ofSetColor(255, 0, 0, 255 * (1 - (gTime - mLastActivityTime) / 200));
-      ofFill();
+      if (mLastActivityValue > 0)
+         ofFill();
+      else
+         ofNoFill();
       ofRect(30 + gFont.GetStringWidth(Name(), 13), -11, 10, 10);
       ofPopStyle();
    }
@@ -1102,7 +1124,10 @@ void MidiController::DrawModule()
             ofSetColor(0, 255, 0, 255 * (1 - (gTime - mLastActivityTime) / 200));
          else
             ofSetColor(255, 0, 0, 255 * (1 - (gTime - mLastActivityTime) / 200));
-         ofFill();
+         if (mLastActivityValue > 0)
+            ofFill();
+         else
+            ofNoFill();
          ofRect(48, h - 14, 10, 10);
          ofPopStyle();
       }
@@ -1170,7 +1195,10 @@ void MidiController::DrawModule()
                   ofSetColor(0, 255, 0, 255 * (1 - (gTime - control.mLastActivityTime) / 200));
                else
                   ofSetColor(255, 0, 0, 255 * (1 - (gTime - control.mLastActivityTime) / 200));
-               ofFill();
+               if (control.mLastValue > 0)
+                  ofFill();
+               else
+                  ofNoFill();
                ofRect(control.mPosition.x, control.mPosition.y, 5, 5);
                ofPopStyle();
             }
@@ -1746,7 +1774,7 @@ void MidiController::LoadControllerLayout(std::string filename)
             mOutChannel = mLayoutData["outchannel"].asInt();
             mModuleSaveData.SetInt("outchannel", mOutChannel);
          }
-         if (!mLayoutData["outdevice"].isNull())
+         if (!mLayoutData["outdevice"].isNull() && mDeviceIn != MidiDevice::kAllInputsName) //"all input" never sends output
          {
             mDeviceOut = mLayoutData["outdevice"].asString();
             mModuleSaveData.SetString("deviceout", mDeviceOut);
@@ -1966,7 +1994,7 @@ void MidiController::LoadControllerLayout(std::string filename)
 
 void MidiController::OnDeviceChanged()
 {
-   if (!mDeviceIn.empty())
+   if (!mDeviceIn.empty() && mDeviceIn != MidiDevice::kAllInputsName)
    {
       std::string filename = mDeviceIn + ".json";
       ofStringReplace(filename, "/", "");
@@ -2282,6 +2310,7 @@ std::vector<std::string> MidiController::GetAvailableInputDevices()
          devices.push_back(d.name.toStdString());
    }
 
+   devices.push_back(MidiDevice::kAllInputsName);
    devices.push_back("keyboard");
    devices.push_back("monome");
    devices.push_back("osccontroller");
@@ -2353,6 +2382,8 @@ void MidiController::ConnectDevice()
          break;
       }
    }
+   if (deviceInName == MidiDevice::kAllInputsName)
+      hasOutput = false;
    mDeviceIn = deviceInName;
    mDeviceOut = hasOutput ? deviceOutName : "";
    mModuleSaveData.SetString("devicein", mDeviceIn);
@@ -2935,7 +2966,10 @@ void UIControlConnection::DrawList(int index)
          ofSetColor(0, 255, 0, 255 * (1 - (gTime - mLastActivityTime) / 200));
       else
          ofSetColor(255, 0, 0, 255 * (1 - (gTime - mLastActivityTime) / 200));
-      ofFill();
+      if (mLastActivityValue > 0)
+         ofFill();
+      else
+         ofNoFill();
       ofRect(1, y + 3, 10, 10);
       ofPopStyle();
    }

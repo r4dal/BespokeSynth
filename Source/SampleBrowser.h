@@ -60,6 +60,7 @@ public:
 private:
    //IDrawableModule
    void DrawModule() override;
+   bool MouseScrolled(float x, float y, float scrollX, float scrollY, bool isSmoothScroll, bool isInvertedScroll) override;
    void GetModuleDimensions(float& width, float& height) override
    {
       width = 300;
@@ -69,6 +70,8 @@ private:
    void SetDirectory(juce::String dirPath);
    int GetNumPages() const;
    void ShowPage(int page);
+   void PlaySample(juce::String file);
+   bool IsMostRecentlyPlayedSample(int index) const;
    bool IsSamplePlaying(int index) const;
 
    juce::String mCurrentDirectory;
@@ -77,7 +80,10 @@ private:
    std::array<ClickButton*, 30> mPlayButtons{ nullptr };
    ClickButton* mBackButton{ nullptr };
    ClickButton* mForwardButton{ nullptr };
+   ClickButton* mPlayRandomButton{ nullptr };
+   ClickButton* mStopButton{ nullptr };
    int mCurrentPage{ 0 };
+   float mScrollAccumulator{ 0 };
    Sample mPlayingSample;
    ofMutex mSampleMutex;
 };

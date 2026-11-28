@@ -242,6 +242,7 @@ pulsegate~control if pulses are allowed through
 
 pulsedelayer~delay pulses
 ~delay~time to delay, in fractions of a measure
+~delay ms~time to delay, in milliseconds. enable "delay_in_milliseconds" in the module's menu to use this instead of "delay"
 
 
 
@@ -1076,7 +1077,16 @@ distortion~waveshaping distortion
 ~clip~cutoff point of distortion, lower values result in more extreme distortion
 ~preamp~signal gain before feeding into distortion
 ~fuzz~push input signal off-center to distort asymmetrically
-~center input~remove dc offset from input signal to distort in a more controlled way
+~~remove dc offset from input signal to distort in a more controlled way
+~pre-filter~how we should filter before the distortion: "no pre-filter": none, "center input": remove DC offset before distorting, "distort lows": distort everything below passfreq, "distort highs": distort everything above passfreq
+~passfreq~frequency to split: send the lows (or highs) to the distortion, and pass the rest through untouched
+
+
+
+freqsplitter~split a signal into low frequency and high frequency components
+~F~signal below this frequency goes to the left outlet, signal above this frequency goes to the right outlet
+~Q~resonance of filter
+~type~type of filter
 
 
 
@@ -1140,7 +1150,7 @@ noisify~multiply input signal by white noise
 
 
 pitchshift~shifts a signal's pitch
-~ratio~amount to pitchshift by (a value of 1 indicates no shift)
+~ratio~frequency ratio (1 = no shift)\nUp: ratio = 2^(semitones/12)\nDown: ratio = 2^(-semitones/12)\nE.g. 1.26 = major 3rd up, 1.5 = perfect 5th up, 0.5 = octave down
 ~ratioselector~shortcuts to useful pitch ratios
 
 
@@ -1908,25 +1918,35 @@ arpeggiator~arpeggiates held notes. there are several vestigial features in this
 
 
 titlebar~
+~menu~show the main menu
 ~save layout~[none]
-~load~load a saved .bsk file to restore state
-~save~save current state as .bsk file, to be restored later
-~save as~save current state as a new .bsk file
-~new patch~reset to the layout specified in "layout" in userprefs.json
-~write audio~write the last 30 minutes of audio to your specified recordings_path
 ~ ? ~show help
 ~settings~adjust preferences, saved as userprefs.json
-~home~Moves the viewport to the "home" position, useful if you lost where you are in your savestate
 ~load layout~[none]
-~lookahead (exp.)~use lookahead scheduling, which is necessary for scriptmodule. gets automatically turned on when you use scriptmodule. so far, lookahead scheduling seems to not create any issues, but leaving this checkbox here just in case.
-~autosave~every time a new module is added, trigger a save to data/savestate/autosave/, to help reload state in the event of a crash. can be quite slow if using modules with large samples.
 ~play/pause~stop all audio processing (shift-p)
+~spawn~show a grid of module categories to spawn from (touch input mode)
+~touch mode~what touches do: "click" interacts with modules and controls, "pan/zoom" moves and zooms the canvas, and "repatch" makes patch cable sources much larger so they're easier to grab, and "interface" opens a panel of sliders when you tap a module (touch input mode)
+~delete~delete the group-selected modules (touch input mode)
 
 
 
 newpatchconfirm~
 ~confirm~clear everything and start fresh
 ~cancel~dismiss this
+
+
+
+menupopup~
+~recents~show the welcome panel, with recently used files
+~load~load a saved .bsk file to restore state
+~save~save current state as .bsk file, to be restored later
+~save as~save current state as a new .bsk file
+~new~reset to the layout specified in "layout" in userprefs.json
+~write audio~write the last 30 minutes of audio to your specified recordings_path
+~move canvas home~Moves the viewport to the "home" position, useful if you lost where you are in your savestate
+~lookahead (exp.)~use lookahead scheduling, which is necessary for scriptmodule. gets automatically turned on when you use scriptmodule. so far, lookahead scheduling seems to not create any issues, but leaving this checkbox here just in case.
+~autosave~every time a new module is added, trigger a save to data/savestate/autosave/, to help reload state in the event of a crash. can be quite slow if using modules with large samples.
+~show tooltips~displays these tooltips. you can also toggle them with the F1 key, and you can turn these on or off by default in the "settings" menu.
 
 
 
@@ -2035,6 +2055,7 @@ userprefseditor~settings for bespoke. some settings changes require bespoke to b
 ~autosave~should autosave be enabled on startup
 ~show_tooltips_on_load~should tooltips be enabled on startup
 ~show_minimap~should the minimap be displayed (requires restart)
+~touch_input_mode~replace the title bar's spawn menus with a "spawn" button that opens a grid of buttons, and add controls to switch between click, pan/zoom, repatch, and interface touch modes, plus a delete button for selected modules. on by default on iOS and android
 ~show_welcome_screen~should we show the welcome screen when you first open bespoke?
 ~immediate_paste~when enabled, pasting values on UI controls will apply immediately instead of requiring you to press enter
 ~record_buffer_length_minutes~length of always-on recording buffer for "write audio" button in the title bar (requires restart)
@@ -2042,6 +2063,7 @@ userprefseditor~settings for bespoke. some settings changes require bespoke to b
 ~max_output_channels~number of output channels to allocate (requires restart)
 ~max_input_channels~number of input channels to allocate (requires restart)
 ~plugin_preference_order~semicolon-separated list of plugin formats, in preferred order. if a plugin exists with multiple formats, only the most preferred format will be shown. leave this blank to always show all plugins. (default value: "VST3;VST;AudioUnit;LV2")
+~force_juce_file_chooser~use file chooser dialog windows provided by JUCE even when a native file chooser is available
 ~draw_background_lissajous~should the background lissajous curve draw
 ~fade_cable_middle~should longer cables draw with a fadeout effect in the middle
 ~cable_quality~visual resolution of the cables
@@ -2184,7 +2206,15 @@ latencycalculator~pair with a latencycalculatorreceiver to determine the latency
 
 latencycalculatorreceiver~place this at the receiving end of a signal generated by latencycalculator (which could be directly within bespoke, or indirectly via microphone input)
 
-interface~create a custom collection of controls that refer to other controls. for detailed editing of the created controls, hover over the created control and press shift-enter to display an editor view.
+interface~create a custom collection of controls that refer to other controls. enable "edit_mode" in the triangle menu to drag controls around, and tap them to adjust their settings and order. for detailed editing of the created controls, hover over the created control and press shift-enter to display an editor view, then ctrl-R to apply.
+~auto-position~automatically arrange controls in a column, based upon their order
+~edit name~name to display for the selected control
+~edit min~minimum value of the selected slider
+~edit max~maximum value of the selected slider
+~edit width~width of the selected control
+~edit height~height of the selected control
+~move up~move the selected control earlier in the order that controls appear, including on control surfaces
+~move down~move the selected control later in the order that controls appear, including on control surfaces
 
 binaryvalue~convert modulated value to binary and send each bit to separate modulation cable
 ~input~input value

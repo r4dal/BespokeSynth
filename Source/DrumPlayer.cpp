@@ -523,9 +523,18 @@ void DrumPlayer::PlayNote(NoteMessage note)
    }
 }
 
+void DrumPlayer::SetPitchContext(int pitch)
+{
+   mPush2SelectedHitIdx = pitch;
+   if (pitch != -1)
+      mHasExternalGridController = true;
+   else
+      mHasExternalGridController = false;
+}
+
 bool DrumPlayer::OnAbletonGridControl_InputThread(IAbletonGridDevice* abletonGrid, int controlIndex, float midiValue)
 {
-   if (controlIndex >= abletonGrid->GetGridStartIndex() && controlIndex < abletonGrid->GetGridStartIndex() + abletonGrid->GetGridNumPads())
+   if (!mHasExternalGridController && controlIndex >= abletonGrid->GetGridStartIndex() && controlIndex < abletonGrid->GetGridStartIndex() + abletonGrid->GetGridNumPads())
    {
       int gridIndex = controlIndex - abletonGrid->GetGridStartIndex();
       int x = gridIndex % 8;
@@ -550,6 +559,18 @@ bool DrumPlayer::OnAbletonGridControl_InputThread(IAbletonGridDevice* abletonGri
          }
       }
 
+      return true;
+   }
+
+   return false;
+}
+
+bool DrumPlayer::OnAbletonGridControl(IAbletonGridDevice* abletonGrid, int controlIndex, float midiValue)
+{
+   if (controlIndex == AbletonDevice::kMoveDeleteButton && abletonGrid->GetButtonState(AbletonDevice::kShiftButton))
+   {
+      if (midiValue > 0)
+         mDrawWaveformOnController = !mDrawWaveformOnController;
       return true;
    }
 
@@ -601,24 +622,23 @@ void DrumPlayer::GetPush2OverrideControls(std::vector<IUIControl*>& controls) co
       int i = mPush2SelectedHitIdx;
       controls.push_back(mDrumHits[i].mVolSlider);
       controls.push_back(mDrumHits[i].mSpeedSlider);
-      if (mDrumHits[i].mUseEnvelope)
-      {
-         controls.push_back(mDrumHits[i].mEnvelopeDisplay);
-         controls.push_back(mDrumHits[i].mEnvelopeDisplay->GetASlider());
-         controls.push_back(mDrumHits[i].mEnvelopeDisplay->GetDSlider());
-         controls.push_back(mDrumHits[i].mEnvelopeDisplay->GetSSlider());
-         controls.push_back(mDrumHits[i].mEnvelopeDisplay->GetRSlider());
-      }
-      controls.push_back(mDrumHits[i].mTestButton);
-      controls.push_back(mDrumHits[i].mPrevButton);
-      controls.push_back(mDrumHits[i].mNextButton);
-      controls.push_back(mDrumHits[i].mRandomButton);
-      controls.push_back(mDrumHits[i].mUseEnvelopeCheckbox);
+      //controls.push_back(mDrumHits[i].mPrevButton);
+      //controls.push_back(mDrumHits[i].mNextButton);
+      //controls.push_back(mDrumHits[i].mRandomButton);
       controls.push_back(mDrumHits[i].mPanSlider);
       controls.push_back(mDrumHits[i].mWidenSlider);
       controls.push_back(mDrumHits[i].mLinkIdSlider);
       controls.push_back(mDrumHits[i].mHitCategoryDropdown);
       controls.push_back(mDrumHits[i].mStartOffsetSlider);
+      controls.push_back(mDrumHits[i].mUseEnvelopeCheckbox);
+      if (mDrumHits[i].mUseEnvelope)
+      {
+         controls.push_back(mDrumHits[i].mEnvelopeDisplay->GetASlider());
+         controls.push_back(mDrumHits[i].mEnvelopeDisplay->GetDSlider());
+         controls.push_back(mDrumHits[i].mEnvelopeDisplay->GetSSlider());
+         controls.push_back(mDrumHits[i].mEnvelopeDisplay->GetRSlider());
+         controls.push_back(mDrumHits[i].mEnvelopeDisplay);
+      }
    }
 }
 
@@ -635,13 +655,17 @@ bool DrumPlayer::UpdateAbletonMoveScreen(IAbletonGridDevice* abletonGrid, Ableto
 
          DrumHit& drumHit = mDrumHits[mPush2SelectedHitIdx];
          Sample& sample = drumHit.mSample;
-         float displayLength = sample.LengthInSamples();
-         if (drumHit.mUseEnvelope)
-            displayLength = MIN((drumHit.mEnvelope.GetA() + drumHit.mEnvelope.GetR()) * gSampleRateMs, displayLength);
-         lcd->DrawAudioBuffer(0, 0, AbletonMoveLCD::kMoveDisplayWidth, AbletonMoveLCD::kMoveDisplayHeight, sample.Data()->GetChannel(0), drumHit.mStartOffset * displayLength, displayLength, drumHit.GetPlaySampleIndex(gTime));
+         if (mDrawWaveformOnController)
+         {
+            float start = drumHit.mStartOffset * sample.LengthInSamples();
+            float end = sample.LengthInSamples();
+            if (drumHit.mUseEnvelope)
+               end = MIN(start + (drumHit.mEnvelope.GetA() + drumHit.mEnvelope.GetD() + drumHit.mEnvelope.GetR()) * gSampleRateMs, sample.LengthInSamples());
+            lcd->DrawAudioBuffer(0, 0, lcd->GetWidth(), lcd->GetHeight(), sample.Data()->GetChannel(0), start, end, drumHit.GetPlaySampleIndex(gTime));
+         }
 
-         lcd->DrawRect(1, 2, AbletonMoveLCD::kMoveDisplayWidth - 2, 13, LCDDrawMode::Clear);
-         lcd->DrawLCDText(drumHit.mSample.Name().c_str(), 4, 12, LCDFONT_STYLE_REGULAR);
+         lcd->DrawRect(1, 2, lcd->GetWidth() - 2, 13, LCDDrawMode::Clear);
+         lcd->DrawLCDText(sample.Name().c_str(), 4, 12, LCDFONT_STYLE_REGULAR);
 
          mLoadSamplesDrawMutex.unlock();
       }
@@ -933,15 +957,16 @@ void DrumPlayer::OnControllerPageSelected()
 
 void DrumPlayer::DrumHit::DrawUIControls()
 {
-   float displayLength = mSample.LengthInSamples();
+   float start = mStartOffset * mSample.LengthInSamples();
+   float end = mSample.LengthInSamples();
    if (mUseEnvelope)
-      displayLength = MIN(mEnvelopeLength * gSampleRateMs, displayLength);
+      end = MIN(start + mEnvelopeLength * gSampleRateMs, mSample.LengthInSamples());
    ofPushMatrix();
    ofTranslate(mEnvelopeDisplay->GetPosition(true).x, mEnvelopeDisplay->GetPosition(true).y);
    if (!mOwner->mLoadingSamples)
    {
       mOwner->mLoadSamplesDrawMutex.lock();
-      DrawAudioBuffer(135, 100, mSample.Data(), mStartOffset * displayLength, displayLength, GetPlaySampleIndex(gTime));
+      DrawAudioBuffer(135, 100, mSample.Data(), start, end, GetPlaySampleIndex(gTime));
       mOwner->mLoadSamplesDrawMutex.unlock();
    }
    ofPopMatrix();
@@ -1142,7 +1167,13 @@ void DrumPlayer::DropdownUpdated(DropdownList* list, int oldVal, double time)
    for (int i = 0; i < NUM_DRUM_HITS; ++i)
    {
       if (list == mDrumHits[i].mHitCategoryDropdown)
+      {
+         std::string prevCategory = mDrumHits[i].mHitCategory;
          mDrumHits[i].mHitCategory = mDrumHits[i].mHitCategoryDropdown->GetLabel(mDrumHits[i].mHitCategoryIndex);
+         //only on an actual change; clicking the dropdown sends an update even when you re-pick the current entry
+         if (mDrumHits[i].mHitCategory != prevCategory)
+            mDrumHits[i].LoadFirstSample();
+      }
    }
 
    if (list == mQuantizeIntervalSelector)
@@ -1217,37 +1248,47 @@ void DrumPlayer::DrumHit::LoadSample(std::string path)
       mPlayheads[i].mStartTime = -1;
 }
 
+namespace
+{
+   Array<File> GetSampleFilesForCategory(const std::string& hitCategory)
+   {
+      Array<File> files;
+      File dir(ofToDataPath("drums/" + hitCategory));
+      auto dirContents = dir.findChildFiles(File::findFiles, false);
+      dirContents.sort();
+      for (auto& file : dirContents)
+      {
+         if (file.getFileName()[0] != '.')
+            files.add(file);
+      }
+      return files;
+   }
+}
+
 void DrumPlayer::DrumHit::LoadRandomSample()
 {
-   File dir(ofToDataPath("drums/" + mHitCategory));
-   Array<File> files;
-   for (auto& file : dir.findChildFiles(File::findFiles, false))
-   {
-      if (file.getFileName()[0] != '.')
-         files.add(file);
-   }
+   Array<File> files = GetSampleFilesForCategory(mHitCategory);
 
    if (files.size() > 0)
       LoadSample(files[gRandom() % files.size()].getFullPathName().toStdString());
 }
 
+void DrumPlayer::DrumHit::LoadFirstSample()
+{
+   Array<File> files = GetSampleFilesForCategory(mHitCategory);
+
+   if (files.size() > 0)
+      LoadSample(files[0].getFullPathName().toStdString());
+}
+
 void DrumPlayer::DrumHit::LoadNextSample(int direction)
 {
-   File dir(ofToDataPath("drums/" + mHitCategory));
-   Array<File> files;
+   Array<File> files = GetSampleFilesForCategory(mHitCategory);
    int currentIndex = -1;
-   int i = 0;
-   auto dirContents = dir.findChildFiles(File::findFiles, false);
-   dirContents.sort();
-   for (auto& file : dirContents)
+   for (int i = 0; i < files.size(); ++i)
    {
-      if (file.getFileName()[0] != '.')
-      {
-         files.add(file);
-         if (mSample.GetReadPath() == file.getFullPathName().replace(GetPathSeparator(), "/"))
-            currentIndex = i;
-         ++i;
-      }
+      if (mSample.GetReadPath() == files[i].getFullPathName().replace(GetPathSeparator(), "/"))
+         currentIndex = i;
    }
 
    if (files.size() > 0)

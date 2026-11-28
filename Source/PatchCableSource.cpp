@@ -24,6 +24,7 @@
 //
 
 #include "PatchCableSource.h"
+#include "Prefab.h"
 #include "ModularSynth.h"
 #include "TitleBar.h"
 #include "ADSRDisplay.h"
@@ -36,9 +37,11 @@
 
 namespace
 {
-   const int kPatchCableSourceRadius = 5;
-   const int kPatchCableSourceClickRadius = 7;
-   const int kPatchCableSpacing = 8;
+   //in touch input mode's "repatch" mode, cable sources get bigger so they're easier to grab with a finger
+   float RepatchScale() { return TheSynth->IsRepatchMode() ? 3.0f / gDrawScale : 1.0f; }
+   float PatchCableSourceRadius() { return 5 * RepatchScale(); }
+   float PatchCableSourceClickRadius() { return 7 * RepatchScale(); }
+   float PatchCableSpacing() { return 8 * RepatchScale(); }
 }
 
 bool PatchCableSource::sAllowInsert = true;
@@ -156,88 +159,92 @@ void PatchCableSource::Clear()
 
 void PatchCableSource::UpdatePosition(bool parentMinimized)
 {
-   if (mOwner != nullptr && (mAutomaticPositioning || parentMinimized || mOwner->Minimized()))
+   if (mOwner != nullptr)
    {
-      float x, y, w, h;
-      mOwner->GetPosition(x, y);
-      mOwner->GetDimensions(w, h);
-
-      if (parentMinimized)
+      bool positionToParent = parentMinimized || Prefab::IsHiddenByPresentation(mOwner);
+      if (mAutomaticPositioning || mOwner->Minimized() || positionToParent)
       {
-         mOwner->GetParent()->GetPosition(x, y);
-         mOwner->GetParent()->GetDimensions(w, h);
-      }
+         float x, y, w, h;
+         mOwner->GetPosition(x, y);
+         mOwner->GetDimensions(w, h);
 
-      if (mManualSide == Side::kNone || parentMinimized)
-      {
-         ofVec2f centerOfMass;
-         int count = 0;
-         for (auto cable : mPatchCables)
+         if (positionToParent)
          {
-            if (cable != nullptr)
+            mOwner->GetParent()->GetPosition(x, y);
+            mOwner->GetParent()->GetDimensions(w, h);
+         }
+
+         if (mManualSide == Side::kNone || positionToParent)
+         {
+            ofVec2f centerOfMass;
+            int count = 0;
+            for (auto cable : mPatchCables)
             {
-               if (cable->IsDragging())
+               if (cable != nullptr)
                {
-                  centerOfMass.x += TheSynth->GetMouseX(mOwner->GetOwningContainer());
-                  centerOfMass.y += TheSynth->GetMouseY(mOwner->GetOwningContainer());
-                  ++count;
-               }
-               else if (cable->GetTarget())
-               {
-                  float targetX, targetY, targetW, targetH;
-                  cable->GetTarget()->GetPosition(targetX, targetY);
-                  cable->GetTarget()->GetDimensions(targetW, targetH);
-                  centerOfMass.x += targetX + targetW / 2;
-                  centerOfMass.y += targetY + targetH / 2;
-                  ++count;
+                  if (cable->IsDragging())
+                  {
+                     centerOfMass.x += TheSynth->GetMouseX(mOwner->GetOwningContainer());
+                     centerOfMass.y += TheSynth->GetMouseY(mOwner->GetOwningContainer());
+                     ++count;
+                  }
+                  else if (cable->GetTarget())
+                  {
+                     float targetX, targetY, targetW, targetH;
+                     cable->GetTarget()->GetPosition(targetX, targetY);
+                     cable->GetTarget()->GetDimensions(targetW, targetH);
+                     centerOfMass.x += targetX + targetW / 2;
+                     centerOfMass.y += targetY + targetH / 2;
+                     ++count;
+                  }
                }
             }
-         }
-         centerOfMass.x /= count;
-         centerOfMass.y /= count;
+            centerOfMass.x /= count;
+            centerOfMass.y /= count;
 
-         if (count > 0)
-         {
-            if (centerOfMass.y > y + h)
-               mSide = Side::kBottom;
-            else if (centerOfMass.x < x + w / 2)
-               mSide = Side::kLeft;
+            if (count > 0)
+            {
+               if (centerOfMass.y > y + h)
+                  mSide = Side::kBottom;
+               else if (centerOfMass.x < x + w / 2)
+                  mSide = Side::kLeft;
+               else
+                  mSide = Side::kRight;
+            }
             else
-               mSide = Side::kRight;
+            {
+               mSide = Side::kBottom;
+            }
          }
          else
          {
-            mSide = Side::kBottom;
+            mSide = mManualSide;
+         }
+
+         if (mSide == Side::kBottom)
+         {
+            mX = x + w / 2;
+            mY = y + h + 3;
+         }
+         else if (mSide == Side::kLeft)
+         {
+            mX = x - 3;
+            mY = y + h / 2;
+         }
+         else if (mSide == Side::kRight)
+         {
+            mX = x + w + 3;
+            mY = y + h / 2;
          }
       }
       else
       {
+         float x, y;
+         mOwner->GetPosition(x, y);
+         mX = mManualPositionX + x;
+         mY = mManualPositionY + y;
          mSide = mManualSide;
       }
-
-      if (mSide == Side::kBottom)
-      {
-         mX = x + w / 2;
-         mY = y + h + 3;
-      }
-      else if (mSide == Side::kLeft)
-      {
-         mX = x - 3;
-         mY = y + h / 2;
-      }
-      else if (mSide == Side::kRight)
-      {
-         mX = x + w + 3;
-         mY = y + h / 2;
-      }
-   }
-   else if (mOwner != nullptr)
-   {
-      float x, y;
-      mOwner->GetPosition(x, y);
-      mX = mManualPositionX + x;
-      mY = mManualPositionY + y;
-      mSide = mManualSide;
    }
 }
 
@@ -287,6 +294,21 @@ void PatchCableSource::Render()
                   continue; //this is an internally-patched cable in a minimized module
             }
          }
+
+         if (mDrawPass == DrawPass::kCables)
+         {
+            //a prefab in presentation mode hides its internals, so hide cables to its hidden modules.
+            //(cables from them to other internal modules are already hidden, see Enabled())
+            IClickable* target = mPatchCables[i]->GetTarget();
+            if (target != nullptr)
+            {
+               IDrawableModule* targetModule = dynamic_cast<IDrawableModule*>(target);
+               if (targetModule == nullptr)
+                  targetModule = dynamic_cast<IDrawableModule*>(target->GetParent());
+               if (targetModule != nullptr && targetModule->GetOwningContainer() == mOwner->GetOwningContainer() && Prefab::IsHiddenByPresentation(targetModule))
+                  continue;
+            }
+         }
       }
 
       if (mDrawPass == DrawPass::kCables && (mPatchCableDrawMode != kPatchCableDrawMode_CablesOnHoverOnly || mHoverIndex != -1))
@@ -299,7 +321,7 @@ void PatchCableSource::Render()
       {
          ofSetLineWidth(0);
          ofColor color = GetColor();
-         float radius = kPatchCableSourceRadius;
+         float radius = PatchCableSourceRadius();
          IDrawableModule* moveModule = TheSynth->GetMoveModule();
          if (GetKeyModifiers() == kModifier_Shift && moveModule != nullptr)
          {
@@ -313,7 +335,7 @@ void PatchCableSource::Render()
                //highlight autopatchable cable sources
                float lerp = ofMap(sin(gTime / 600 * PI * 2), -1, 1, 0, 1);
                color = ofColor::lerp(color, ofColor::white, lerp * .7f);
-               radius = ofLerp(radius, kPatchCableSourceClickRadius, lerp);
+               radius = ofLerp(radius, PatchCableSourceClickRadius(), lerp);
             }
          }
 
@@ -325,14 +347,24 @@ void PatchCableSource::Render()
          {
             ofSetColor(ofColor::white);
             ofFill();
-            ofCircle(cableX, cableY, kPatchCableSourceRadius - 2);
+            ofCircle(cableX, cableY, PatchCableSourceRadius() - 2);
             if (InAddCableMode())
             {
                ofSetColor(0, 0, 0);
                ofSetLineWidth(2);
-               ofLine(cableX, cableY - (kPatchCableSourceRadius - 1), cableX, cableY + (kPatchCableSourceRadius - 1));
-               ofLine(cableX - (kPatchCableSourceRadius - 1), cableY, cableX + (kPatchCableSourceRadius - 1), cableY);
+               ofLine(cableX, cableY - (PatchCableSourceRadius() - 1), cableX, cableY + (PatchCableSourceRadius() - 1));
+               ofLine(cableX - (PatchCableSourceRadius() - 1), cableY, cableX + (PatchCableSourceRadius() - 1), cableY);
             }
+         }
+
+         if (PatchCable::sActivePatchCable != nullptr && VectorContains(PatchCable::sActivePatchCable, mPatchCables))
+         {
+            ofPushStyle();
+            ofSetColor(ofColor::white);
+            ofSetLineWidth(1);
+            ofNoFill();
+            ofCircle(cableX, cableY, PatchCableSourceRadius());
+            ofPopStyle();
          }
 
          if (mType == kConnectionType_Grid)
@@ -348,11 +380,11 @@ void PatchCableSource::Render()
       if (mHoverIndex != -1 && mDefaultPatchBehavior != kDefaultPatchBehavior_Add)
       {
          if (mSide == Side::kBottom)
-            cableY += kPatchCableSpacing;
+            cableY += PatchCableSpacing();
          else if (mSide == Side::kLeft)
-            cableX -= kPatchCableSpacing;
+            cableX -= PatchCableSpacing();
          else if (mSide == Side::kRight || mSide == Side::kNone)
-            cableX += kPatchCableSpacing;
+            cableX += PatchCableSpacing();
       }
    }
 
@@ -377,11 +409,11 @@ ofVec2f PatchCableSource::GetCableStart(int index) const
    if (mHoverIndex != -1 && mDefaultPatchBehavior != kDefaultPatchBehavior_Add)
    {
       if (mSide == Side::kBottom)
-         cableY += kPatchCableSpacing * index;
+         cableY += PatchCableSpacing() * index;
       else if (mSide == Side::kLeft)
-         cableX -= kPatchCableSpacing * index;
+         cableX -= PatchCableSpacing() * index;
       else if (mSide == Side::kRight || mSide == Side::kNone)
-         cableX += kPatchCableSpacing * index;
+         cableX += PatchCableSpacing() * index;
    }
 
    return ofVec2f(cableX, cableY);
@@ -582,18 +614,18 @@ int PatchCableSource::GetHoverIndex(float x, float y) const
    float cableY = mY;
    for (int i = 0; i < mPatchCables.size() || i == 0; ++i)
    {
-      if (ofDistSquared(x, y, cableX, cableY) < kPatchCableSourceClickRadius * kPatchCableSourceClickRadius)
+      if (ofDistSquared(x, y, cableX, cableY) < PatchCableSourceClickRadius() * PatchCableSourceClickRadius())
          return i;
 
       if (mDefaultPatchBehavior == kDefaultPatchBehavior_Add)
          break;
 
       if (mSide == Side::kBottom)
-         cableY += kPatchCableSpacing;
+         cableY += PatchCableSpacing();
       else if (mSide == Side::kLeft)
-         cableX -= kPatchCableSpacing;
+         cableX -= PatchCableSpacing();
       else if (mSide == Side::kRight || mSide == Side::kNone)
-         cableX += kPatchCableSpacing;
+         cableX += PatchCableSpacing();
    }
 
    return -1;
@@ -601,6 +633,8 @@ int PatchCableSource::GetHoverIndex(float x, float y) const
 
 bool PatchCableSource::Enabled() const
 {
+   if (mEnabled && Prefab::ShouldSuppressCableSource(this))
+      return false;
    return mEnabled;
 }
 

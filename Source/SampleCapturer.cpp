@@ -31,6 +31,7 @@
 #include "UIControlMacros.h"
 #include "Sample.h"
 #include "Checkbox.h"
+#include "UserPrefs.h"
 
 #include "juce_gui_basics/juce_gui_basics.h"
 
@@ -214,9 +215,13 @@ void SampleCapturer::ButtonClicked(ClickButton* button, double time)
 
    if (button == mSaveButton)
    {
-      FileChooser chooser("Save sample as...", File(ofToSamplePath(ofGetTimestampString("%Y-%m-%d_%H-%M-%S.wav"))), "*.wav", true, false, TheSynth->GetFileChooserParent());
-      if (chooser.browseForFileToSave(true))
-         Sample::WriteDataToFile(chooser.getResult().getFullPathName().toStdString(), &mSamples[mCurrentSampleIndex].mBuffer, mSamples[mCurrentSampleIndex].mRecordingLength);
+      auto onChosen = [this](const juce::FileChooser& chooser)
+      {
+         SaveTarget target(chooser);
+         Sample::WriteDataToFile(target.GetWritePath(), &mSamples[mCurrentSampleIndex].mBuffer, mSamples[mCurrentSampleIndex].mRecordingLength);
+         target.Commit();
+      };
+      BrowseForFileToSave("Save sample as...", File(ofToSamplePath(ofGetTimestampString("%Y-%m-%d_%H-%M-%S.wav"))), "*.wav", onChosen);
    }
 
    if (button == mDeleteButton)

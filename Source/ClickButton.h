@@ -140,6 +140,7 @@ private:
    float mIconOffsetY{ 0 };
    float mHeight{ 15 };
    bool mEnabled{ true };
+   float mTextWidth{ 20 };
    double mClickTime{ -9999 };
    IButtonListener* mOwner{ nullptr };
    ButtonDisplayStyle mDisplayStyle{ ButtonDisplayStyle::kText };

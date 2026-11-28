@@ -37,6 +37,7 @@
 #include "VSTScanner.h"
 #include "MidiController.h"
 #include "WelcomeScreen.h"
+#include "QuickSpawnMenu.h"
 
 #include "juce_audio_devices/juce_audio_devices.h"
 
@@ -49,6 +50,9 @@ namespace
 {
    const std::string kManagePluginsLabel = "manage plugins...";
    const std::string kPluginsDropdownLabel = "plugins:";
+   constexpr float kResizeHandleWidth = 100;
+   constexpr float kResizeHandleHeight = 13;
+   constexpr float kResizeHandleMarginY = 5;
 }
 
 SpawnList::SpawnList(IDropdownListener* owner, int x, int y, std::string label, ModuleCategory moduleCategory, bool showDecorators)
@@ -130,8 +134,8 @@ TitleBar::TitleBar()
    mHelpDisplay = dynamic_cast<HelpDisplay*>(HelpDisplay::Create());
    mHelpDisplay->SetTypeName("helpdisplay", kModuleCategory_Other);
 
-   mNewPatchConfirmPopup.SetTypeName("newpatchconfirm", kModuleCategory_Other);
-   mNewPatchConfirmPopup.SetName("newpatchconfirm");
+   mMenuPopup.SetTypeName("menupopup", kModuleCategory_Other);
+   mMenuPopup.SetName("menupopup");
 
    SetShouldDrawOutline(false);
 }
@@ -140,29 +144,22 @@ void TitleBar::CreateUIControls()
 {
    IDrawableModule::CreateUIControls();
    UIBLOCK(140, 1);
-   BUTTON_STYLE(mPlayPauseButton, "play/pause", ButtonDisplayStyle::kPause);
-   UIBLOCK_SHIFTRIGHT();
-   UIBLOCK_SHIFTX(10);
-   //BUTTON(mLoadStateButton, "load");
-   //UIBLOCK_SHIFTRIGHT();
-   BUTTON(mSaveStateButton, "save");
-   UIBLOCK_SHIFTRIGHT();
-   BUTTON(mSaveStateAsButton, "save as");
-   UIBLOCK_SHIFTRIGHT();
-   UIBLOCK_SHIFTX(10);
-   BUTTON(mWriteAudioButton, "write audio");
-   UIBLOCK_NEWLINE();
-   //BUTTON(mResetLayoutButton, "new patch");
-   BUTTON(mWelcomeScreenButton, "load/new");
-   UIBLOCK_SHIFTRIGHT();
-   CHECKBOX(mEventLookaheadCheckbox, "lookahead (exp.)", &Transport::sDoEventLookahead);
-   UIBLOCK_SHIFTRIGHT();
-   CHECKBOX(mShouldAutosaveCheckbox, "autosave", &ModularSynth::sShouldAutosave);
+   BUTTON_SIZE(mMenuButton, "menu", 50, 32);
    ENDUIBLOCK0();
 
+   mSpawnButton = new ClickButton(this, "spawn", 195, 1);
+   mSpawnButton->SetDimensions(50, 32);
+   mTouchModeSelector = new RadioButton(this, "touch mode", 250, 1, (int*)&mTouchMode, kRadioHorizontal);
+   mTouchModeSelector->AddLabel("click", (int)TouchInteractionMode::Click);
+   mTouchModeSelector->AddLabel("pan/zoom", (int)TouchInteractionMode::PanZoom);
+   mTouchModeSelector->AddLabel("repatch", (int)TouchInteractionMode::Repatch);
+   mTouchModeSelector->AddLabel("interface", (int)TouchInteractionMode::Interface);
+   mTouchModeSelector->SetElementHeight(32);
+   mDeleteButton = new ClickButton(this, "delete", 400, 1);
+   mDeleteButton->SetDimensions(50, 32);
+
    mDisplayHelpButton = new ClickButton(this, " ? ", 380, 1);
-   mDisplayUserPrefsEditorButton = new ClickButton(this, "settings", 330, 1);
-   mHomeButton = new ClickButton(this, "home", 330, 1);
+   mPlayPauseButton = new ClickButton(this, "play/pause", 300, 1, ButtonDisplayStyle::kPause);
    mLoadLayoutDropdown = new DropdownList(this, "load layout", 140, 20, &mLoadLayoutIndex);
    mSaveLayoutButton = new ClickButton(this, "save layout", 280, 19);
 
@@ -173,7 +170,7 @@ void TitleBar::CreateUIControls()
 
    ListLayouts();
 
-   mNewPatchConfirmPopup.CreateUIControls();
+   mMenuPopup.CreateUIControls();
 }
 
 TitleBar::~TitleBar()
@@ -188,6 +185,11 @@ void TitleBar::ManagePlugins()
       mPluginListWindow.reset(new PluginListWindow(TheSynth->GetAudioPluginFormatManager(), this));
 
    mPluginListWindow->toFront(true);
+}
+
+bool TitleBar::IsManagePluginsItem(const ModuleFactory::Spawnable& spawnable) const
+{
+   return spawnable.mSpawnMethod == ModuleFactory::SpawnMethod::Module && spawnable.mLabel == kManagePluginsLabel;
 }
 
 void TitleBar::OnWindowClosed()
@@ -229,7 +231,11 @@ void SpawnListManager::SetModuleFactory(ModuleFactory* factory)
    mDropdowns.push_back(&mAudioModules);
    mDropdowns.push_back(&mModulatorModules);
    mDropdowns.push_back(&mPulseModules);
+#if BESPOKE_PLUGIN_HOSTING_SUPPORT
    mDropdowns.push_back(&mPlugins);
+#else
+   mPlugins.GetList()->SetShowing(false); //nothing to list, and "manage plugins..." would open a scanner with no formats
+#endif
    mDropdowns.push_back(&mOtherModules);
    mDropdowns.push_back(&mPrefabs);
 }
@@ -302,31 +308,60 @@ void TitleBar::ListLayouts()
 void TitleBar::Poll()
 {
    mHelpDisplay->Poll();
+
+   //the touch mode selector only exists in touch input mode, so don't leave a mode on that can't be switched off
+   if (!UserPrefs.touch_input_mode.Get() && TheSynth->GetTouchInteractionMode() != TouchInteractionMode::Click)
+      TheSynth->SetTouchInteractionMode(TouchInteractionMode::Click);
+   mTouchMode = TheSynth->GetTouchInteractionMode();
 }
 
 void TitleBar::OnClicked(float x, float y, bool right)
 {
    IDrawableModule::OnClicked(x, y, right);
 
+   if (right)
+      return;
+
    if (mLeftCornerHovered)
       TheSynth->GetLocationZoomer()->EnterVanityPanningMode();
+
+   float w, h;
+   GetModuleDimensions(w, h);
+   if (x > w - GetSideMargin() - kResizeHandleWidth && y > h - kResizeHandleHeight)
+   {
+      mIsDraggingSize = true;
+      mDragEdgeYOffset = h - y;
+   }
+
+   sShowInitialHelpOverlay = false;
+}
+
+void TitleBar::MouseReleased()
+{
+   mIsDraggingSize = false;
 }
 
 bool TitleBar::MouseMoved(float x, float y)
 {
    IDrawableModule::MouseMoved(x, y);
 
-   if (x < 130 && y < 36)
+   if (x < 130 + GetSideMargin() && y < 36)
       mLeftCornerHovered = true;
    else
       mLeftCornerHovered = false;
 
-   return false;
-}
+   if (mIsDraggingSize)
+   {
+      if (mSpecifiedHeight == -1)
+         mSpecifiedHeight = GetFullHeight();
 
-namespace
-{
-   const float kDoubleHeightThreshold = 1200;
+      mSpecifiedHeight = y + mDragEdgeYOffset;
+
+      if (mSpecifiedHeight > GetFullHeight()) //maxed out
+         mSpecifiedHeight = -1;
+   }
+
+   return false;
 }
 
 float TitleBar::GetPixelWidth() const
@@ -334,28 +369,43 @@ float TitleBar::GetPixelWidth() const
    return ofGetWidth() / GetOwningContainer()->GetDrawScale();
 }
 
+//keeps the title bar's contents clear of screen areas that might be cut off, like the rounded corners of phone screens.
+//iOS doesn't expose the corner radius, so this uses the screen's safe area insets, which cover the corners (and notches)
+//for the full height of the screen. the title bar only spans the top of the corners, so by default it uses a fraction of them
+float TitleBar::GetSideMargin() const
+{
+   auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+   if (display == nullptr)
+      return 0;
+   int inset = std::max(display->safeAreaInsets.getLeft(), display->safeAreaInsets.getRight());
+   return inset * UserPrefs.safe_area_margin.Get() / GetOwningContainer()->GetDrawScale();
+}
+
 void TitleBar::DrawModule()
 {
-   if (HiddenByZoom())
-      return;
-
    ofSetColor(255, 255, 255);
 
-   ofPushStyle();
-   if (gHoveredModule == this && mLeftCornerHovered)
-      ofSetColor(ofColor::lerp(ofColor::black, ofColor::white, ofMap(sin(gTime / 1000 * PI * 2), -1, 1, .7f, .9f)));
-   DrawTextBold("bespoke", 2, 28, 34);
+   const float margin = GetSideMargin();
+   bool hideElements = mSpecifiedHeight >= 0 && mSpecifiedHeight < 29;
+
+   if (!hideElements)
+   {
+      ofPushStyle();
+      if (gHoveredModule == this && mLeftCornerHovered)
+         ofSetColor(ofColor::lerp(ofColor::black, ofColor::white, ofMap(sin(gTime / 1000 * PI * 2), -1, 1, .7f, .9f)));
+      DrawTextBold("bespoke", 2 + margin, 28, 34);
 #if BESPOKE_NIGHTLY && !BESPOKE_SUPPRESS_NIGHTLY_LABEL
-   DrawTextNormal("songcanvas-exp", 63, 35, 8);
+      DrawTextNormal("songcanvas-exp", 63 + margin, 35, 8);
 #endif
 #if DEBUG
-   ofFill();
-   ofSetColor(0, 0, 0, 180);
-   ofRect(13, 12, 90, 17);
-   ofSetColor(255, 0, 0);
-   DrawTextBold("debug build", 17, 25, 17);
+      ofFill();
+      ofSetColor(0, 0, 0, 180);
+      ofRect(13 + margin, 12, 90, 17);
+      ofSetColor(255, 0, 0);
+      DrawTextBold("debug build", 17 + margin, 25, 17);
 #endif
-   ofPopStyle();
+      ofPopStyle();
+   }
 
    std::string info;
    if (TheSynth->GetMoveModule())
@@ -363,40 +413,54 @@ void TitleBar::DrawModule()
    if (IKeyboardFocusListener::GetActiveKeyboardFocus())
       info += " (entering text)";
 
-   float pixelWidth = GetPixelWidth();
+   float pixelWidth = GetPixelWidth() - margin; //the right edge to lay out against
 
    DrawTextRightJustify(info, pixelWidth - 140, 32);
 
+   const bool touchInputMode = UserPrefs.touch_input_mode.Get();
+
+   mMenuButton->SetShowing(!hideElements);
+   mSpawnButton->SetShowing(!hideElements && touchInputMode);
+   mTouchModeSelector->SetShowing(!hideElements && touchInputMode);
+   mPlayPauseButton->SetShowing(!hideElements);
+   mDisplayHelpButton->SetShowing(!hideElements);
+   for (auto* spawnList : mSpawnLists.GetDropdowns())
+      spawnList->GetList()->SetShowing(!hideElements && !touchInputMode);
+
+   mMenuButton->SetPosition(140 + margin, 1);
+   mLoadLayoutDropdown->SetPosition(140 + margin, 20);
+   mSaveLayoutButton->SetPosition(280 + margin, 19);
+   mMenuButton->Draw();
+   mSpawnButton->SetPosition(195 + margin, 1);
+   mSpawnButton->Draw();
+   mTouchModeSelector->SetPosition(250 + margin, 1);
+   mTouchModeSelector->Draw();
+   mDeleteButton->SetShowing(!hideElements && touchInputMode && !TheSynth->GetGroupSelectedModules().empty());
+   ofRectangle touchModeRect = mTouchModeSelector->GetRect(true);
+   mDeleteButton->SetPosition(touchModeRect.getMaxX() + 5, 1);
+   mDeleteButton->Draw();
    mSaveLayoutButton->Draw();
-   mSaveStateButton->Draw();
-   mSaveStateAsButton->Draw();
-   if (mLoadStateButton)
-      mLoadStateButton->Draw();
-   mWriteAudioButton->Draw();
    mLoadLayoutDropdown->Draw();
-   if (mResetLayoutButton)
-      mResetLayoutButton->Draw();
-   if (mWelcomeScreenButton)
-      mWelcomeScreenButton->Draw();
-   if (TheSynth->IsAudioPaused())
-      mPlayPauseButton->SetDisplayStyle(ButtonDisplayStyle::kPlay);
-   else
-      mPlayPauseButton->SetDisplayStyle(ButtonDisplayStyle::kPause);
    mPlayPauseButton->Draw();
 
-   float startX = 400;
+   float startX = 200 + margin;
    float startY = 2;
 
-   if (pixelWidth < kDoubleHeightThreshold)
-   {
-      startX = 10;
-      startY += 16 * 2 + 4;
-   }
-
+   bool newline = true;
+   mNumDropdownRows = 0;
    float x = startX;
    float y = startY;
    for (auto* spawnList : mSpawnLists.GetDropdowns())
    {
+      if (touchInputMode)
+         break;
+
+      if (newline)
+      {
+         newline = false;
+         ++mNumDropdownRows;
+      }
+
       spawnList->SetPosition(x, y);
       float w, h;
       spawnList->GetList()->GetDimensions(w, h);
@@ -406,6 +470,7 @@ void TitleBar::DrawModule()
       {
          x = startX;
          y += 18;
+         newline = true;
       }
    }
 
@@ -418,23 +483,35 @@ void TitleBar::DrawModule()
    }
    mModuleCategory = type;
 
-   float usage = TheSynth->GetAudioDeviceManager().getCpuUsage();
-   std::string stats;
-   stats += "fps:" + ofToString(ofGetFrameRate(), 0);
-   stats += "  audio cpu:" + ofToString(usage * 100, 1);
-   if (usage > 1)
-      ofSetColor(255, 150, 150);
-   else
-      ofSetColor(255, 255, 255);
-   DrawTextRightJustify(stats, ofGetWidth() / GetOwningContainer()->GetDrawScale() - 5, 33);
-   mDisplayHelpButton->SetPosition(ofGetWidth() / GetOwningContainer()->GetDrawScale() - 20, 4);
+   mDisplayHelpButton->SetPosition(pixelWidth - 20, 4);
    mDisplayHelpButton->Draw();
-   mDisplayUserPrefsEditorButton->SetPosition(mDisplayHelpButton->GetPosition(true).x - mDisplayUserPrefsEditorButton->GetRect().width - 5, 4);
-   mDisplayUserPrefsEditorButton->Draw();
-   mHomeButton->SetPosition(mDisplayUserPrefsEditorButton->GetPosition(true).x - mHomeButton->GetRect().width - 5, 4);
-   mHomeButton->Draw();
-   mEventLookaheadCheckbox->Draw();
-   mShouldAutosaveCheckbox->Draw();
+   if (TheSynth->IsAudioPaused())
+      mPlayPauseButton->SetDisplayStyle(ButtonDisplayStyle::kPlay);
+   else
+      mPlayPauseButton->SetDisplayStyle(ButtonDisplayStyle::kPause);
+   mPlayPauseButton->SetPosition(mDisplayHelpButton->GetPosition(true).x - mPlayPauseButton->GetRect().width - 5, 4);
+   mPlayPauseButton->Draw();
+
+   if (!hideElements)
+   {
+      float usage = TheSynth->GetAudioDeviceManager().getCpuUsage();
+      ofSetColor(255, 255, 255);
+      DrawTextRightJustify("fps:" + ofToString(ofGetFrameRate(), 0), mPlayPauseButton->GetRect(true).x - 3, 17);
+      if (usage > 1)
+         ofSetColor(255, 150, 150);
+      DrawTextRightJustify("audio cpu:" + ofToString(usage * 100, 1), pixelWidth - 5, 33);
+   }
+
+   if (mSpecifiedHeight != -1 || mNumDropdownRows >= 3)
+   {
+      ofPushStyle();
+      ofSetColor(255, 255, 255, 64);
+      ofFill();
+      float w, h;
+      GetDimensions(w, h);
+      ofRect(w - kResizeHandleWidth - GetSideMargin(), h - kResizeHandleHeight + kResizeHandleMarginY, kResizeHandleWidth - 10, kResizeHandleHeight - kResizeHandleMarginY * 2, kResizeHandleHeight - kResizeHandleMarginY * 2 - 1);
+      ofPopStyle();
+   }
 }
 
 void TitleBar::DrawModuleUnclipped()
@@ -465,8 +542,15 @@ void TitleBar::DrawModuleUnclipped()
       ofPopStyle();
    }
 
-   if (HiddenByZoom())
-      return;
+   if (int deviceRate = TheSynth->GetResamplingDeviceSampleRate(); deviceRate > 0)
+   {
+      ofPushStyle();
+      ofSetColor(ofColor::yellow);
+      float titleBarWidth, titleBarHeight;
+      TheTitleBar->GetDimensions(titleBarWidth, titleBarHeight);
+      DrawTextNormal("warning: resampling " + ofToString(gSampleRate / UserPrefs.oversampling.Get()) + " to " + ofToString(deviceRate) + " for the audio device", 5 + GetSideMargin(), titleBarHeight + 14);
+      ofPopStyle();
+   }
 
    if (sShowInitialHelpOverlay)
    {
@@ -532,25 +616,18 @@ void TitleBar::DisplayTemporaryMessage(std::string message)
    mDisplayMessageTime = gTime;
 }
 
-bool TitleBar::HiddenByZoom() const
+float TitleBar::GetFullHeight() const
 {
-   return false; //ofGetWidth() / GetOwningContainer()->GetDrawScale() < 620;
+   return std::max(mNumDropdownRows, 2) * 18;
 }
 
 void TitleBar::GetModuleDimensions(float& width, float& height)
 {
-   if (HiddenByZoom())
-   {
-      width = 0;
-      height = 0;
-      return;
-   }
-
    width = ofGetWidth() / GetOwningContainer()->GetDrawScale() + 5;
-   if (GetPixelWidth() < kDoubleHeightThreshold)
-      height = 36 * 2;
+   if (mSpecifiedHeight > 0)
+      height = std::min(mSpecifiedHeight, GetFullHeight());
    else
-      height = 36;
+      height = GetFullHeight();
 }
 
 void TitleBar::CheckboxUpdated(Checkbox* checkbox, double time)
@@ -558,6 +635,13 @@ void TitleBar::CheckboxUpdated(Checkbox* checkbox, double time)
 }
 
 void TitleBar::DropdownClicked(DropdownList* list)
+{
+   sShowInitialHelpOverlay = false;
+
+   RefreshSpawnList(list);
+}
+
+void TitleBar::RefreshSpawnList(DropdownList* list)
 {
    if (list == mSpawnLists.mPlugins.GetList())
       mSpawnLists.SetUpPluginsDropdown();
@@ -581,6 +665,8 @@ void TitleBar::DropdownUpdated(DropdownList* list, int oldVal, double time)
 
 void TitleBar::ButtonClicked(ClickButton* button, double time)
 {
+   sShowInitialHelpOverlay = false;
+
    if (button == mSaveLayoutButton)
    {
       if (GetKeyModifiers() == kModifier_Shift)
@@ -588,31 +674,41 @@ void TitleBar::ButtonClicked(ClickButton* button, double time)
       else
          TheSynth->SaveLayout();
    }
-   if (button == mSaveStateButton)
-      TheSynth->SaveCurrentState();
-   if (button == mSaveStateAsButton)
-      TheSynth->SaveStatePopup();
-   if (button == mLoadStateButton)
-      TheSynth->LoadStatePopup();
-   if (button == mWriteAudioButton)
-      TheSynth->SaveOutput();
    if (button == mDisplayHelpButton)
       ShowHelp();
-   if (button == mDisplayUserPrefsEditorButton)
-      TheSynth->GetUserPrefsEditor()->Show();
-   if (button == mHomeButton)
-      TheSynth->GetLocationZoomer()->GoHome();
-   if (button == mResetLayoutButton)
+   if (button == mMenuButton)
    {
-      auto buttonRect = mResetLayoutButton->GetRect();
-      mNewPatchConfirmPopup.SetOwningContainer(GetOwningContainer());
-      mNewPatchConfirmPopup.SetPosition(buttonRect.x, buttonRect.y + buttonRect.height + 2);
-      TheSynth->PushModalFocusItem(&mNewPatchConfirmPopup);
+      auto buttonRect = mMenuButton->GetRect();
+      mMenuPopup.SetOwningContainer(GetOwningContainer());
+      mMenuPopup.SetPosition(buttonRect.x, buttonRect.y + buttonRect.height + 2);
+      mMenuPopup.UpdateLayout();
+      TheSynth->PushModalFocusItem(&mMenuPopup);
    }
-   if (button == mWelcomeScreenButton)
-      TheSynth->GetWelcomeScreen()->Show();
    if (button == mPlayPauseButton)
       TheSynth->SetAudioPaused(!TheSynth->IsAudioPaused());
+   if (button == mDeleteButton)
+      TheSynth->DeleteGroupSelectedModules();
+   if (button == mSpawnButton)
+   {
+      if (TheQuickSpawnMenu->IsShowing())
+      {
+         TheQuickSpawnMenu->Hide();
+      }
+      else
+      {
+         float titleBarWidth, titleBarHeight;
+         GetDimensions(titleBarWidth, titleBarHeight);
+         TheQuickSpawnMenu->ShowSpawnCategoriesPopupAt(mSpawnButton->GetRect().x, titleBarHeight + 2);
+      }
+   }
+}
+
+void TitleBar::RadioButtonUpdated(RadioButton* radio, int oldVal, double time)
+{
+   sShowInitialHelpOverlay = false;
+
+   if (radio == mTouchModeSelector)
+      TheSynth->SetTouchInteractionMode(mTouchMode);
 }
 
 void TitleBar::ShowHelp()
@@ -625,7 +721,6 @@ void TitleBar::ShowHelp()
    mHelpDisplay->SetOwningContainer(GetOwningContainer());
    mHelpDisplay->Show();
    TheSynth->PushModalFocusItem(mHelpDisplay);
-   sShowInitialHelpOverlay = false;
 }
 
 void NewPatchConfirmPopup::CreateUIControls()
@@ -654,4 +749,135 @@ void NewPatchConfirmPopup::ButtonClicked(ClickButton* button, double time)
       TheSynth->ReloadInitialLayout();
    if (button == mCancelButton)
       TheSynth->PopModalFocusItem();
+}
+
+MenuPopup::MenuPopup()
+{
+   mNewPatchConfirmPopup.SetTypeName("newpatchconfirm", kModuleCategory_Other);
+   mNewPatchConfirmPopup.SetName("newpatchconfirm");
+}
+
+void MenuPopup::CreateUIControls()
+{
+   const float kButtonWidth = 130;
+
+   UIBLOCK0();
+   BUTTON_SIZE(mWelcomeScreenButton, "recents", kButtonWidth, 32);
+   BUTTON_SIZE(mResetLayoutButton, "new", kButtonWidth, 32);
+   BUTTON_SIZE(mLoadStateButton, "load", kButtonWidth, 32);
+   BUTTON_SIZE(mSaveStateButton, "save", kButtonWidth, 32);
+   BUTTON_SIZE(mSaveStateAsButton, "save as", kButtonWidth, 32);
+   BUTTON_SIZE(mWriteAudioButton, "write audio", kButtonWidth, 32);
+   BUTTON_SIZE(mSettingsButton, "settings", kButtonWidth, 32);
+   BUTTON_SIZE(mHomeButton, "move canvas home", kButtonWidth, 32);
+   CHECKBOX(mEventLookaheadCheckbox, "lookahead (exp.)", &Transport::sDoEventLookahead);
+   CHECKBOX(mShouldAutosaveCheckbox, "autosave", &ModularSynth::sShouldAutosave);
+   CHECKBOX(mShowTooltipsCheckbox, "show tooltips", &HelpDisplay::sShowTooltips);
+   ENDUIBLOCK(mWidth, mHeight);
+
+   mControls = { mWelcomeScreenButton, mResetLayoutButton, mLoadStateButton, mSaveStateButton, mSaveStateAsButton, mWriteAudioButton, mSettingsButton, mHomeButton, mEventLookaheadCheckbox, mShouldAutosaveCheckbox, mShowTooltipsCheckbox };
+
+   mNewPatchConfirmPopup.CreateUIControls();
+}
+
+//lay the controls out top-to-bottom, wrapping into additional columns when they would extend past the bottom of the window
+void MenuPopup::UpdateLayout()
+{
+   const float kMargin = 3;
+   const float kSpacingX = 3;
+   const float kSpacingY = 2;
+   const float kWindowBottomPadding = 5;
+
+   float maxHeight = 0;
+   if (GetOwningContainer() != nullptr)
+      maxHeight = ofGetHeight() / GetOwningContainer()->GetDrawScale() - GetPosition(true).y - kWindowBottomPadding;
+
+   float x = kMargin;
+   float y = kMargin;
+   float columnWidth = 0;
+   float xMax = 0;
+   float yMax = 0;
+   for (auto* control : mControls)
+   {
+      ofVec2f dimensions = control->GetDimensions();
+      //start a new column if this control would overflow, unless it's the first one in the column
+      if (y > kMargin && y + dimensions.y + kSpacingY > maxHeight)
+      {
+         x += columnWidth + kSpacingX;
+         y = kMargin;
+         columnWidth = 0;
+      }
+      control->SetPosition(x, y);
+      columnWidth = MAX(columnWidth, dimensions.x);
+      xMax = MAX(xMax, x + dimensions.x);
+      yMax = MAX(yMax, y + dimensions.y);
+      y += dimensions.y + kSpacingY;
+   }
+
+   mWidth = xMax + kMargin;
+   mHeight = yMax + kSpacingY;
+}
+
+void MenuPopup::DrawModule()
+{
+   UpdateLayout();
+
+   mWelcomeScreenButton->Draw();
+   mSaveStateButton->Draw();
+   mSaveStateAsButton->Draw();
+   mLoadStateButton->Draw();
+   mResetLayoutButton->Draw();
+   mWriteAudioButton->Draw();
+   mSettingsButton->Draw();
+   mHomeButton->Draw();
+   mEventLookaheadCheckbox->Draw();
+   mShouldAutosaveCheckbox->Draw();
+   mShowTooltipsCheckbox->Draw();
+}
+
+void MenuPopup::ButtonClicked(ClickButton* button, double time)
+{
+   if (button == mSaveStateButton)
+   {
+      TheSynth->SaveCurrentState();
+      TheSynth->PopModalFocusItem();
+   }
+   if (button == mSaveStateAsButton)
+   {
+      TheSynth->SaveStatePopup();
+      TheSynth->PopModalFocusItem();
+   }
+   if (button == mLoadStateButton)
+   {
+      TheSynth->LoadStatePopup();
+      TheSynth->PopModalFocusItem();
+   }
+   if (button == mWriteAudioButton)
+   {
+      TheSynth->SaveOutput();
+      TheSynth->PopModalFocusItem();
+   }
+   if (button == mSettingsButton)
+   {
+      TheSynth->GetUserPrefsEditor()->Show();
+      TheSynth->PopModalFocusItem();
+   }
+   if (button == mHomeButton)
+   {
+      TheSynth->GetLocationZoomer()->GoHome();
+      TheSynth->PopModalFocusItem();
+   }
+   if (button == mResetLayoutButton)
+   {
+      auto buttonRect = mResetLayoutButton->GetRect();
+      mNewPatchConfirmPopup.SetOwningContainer(GetOwningContainer());
+      mNewPatchConfirmPopup.SetPosition(buttonRect.x, buttonRect.y + buttonRect.height + 2);
+      TheSynth->PushModalFocusItem(&mNewPatchConfirmPopup);
+      //TheSynth->ReloadInitialLayout();
+   }
+   if (button == mWelcomeScreenButton)
+   {
+      TheSynth->PopModalFocusItem();
+      TheSynth->GetWelcomeScreen()->Show();
+   }
 }

@@ -66,6 +66,7 @@ Push2Control::Push2Control()
 : mSpawnLists(this)
 , mDevice(this)
 {
+   mDevice.SetInputHiddenFromAllInputs(true);
    Initialize();
    for (int i = 0; i < 128 * 2; ++i)
       mLedState[i] = -1;
@@ -332,7 +333,7 @@ bool Push2Control::Initialize()
 {
    if (!ThePushBridge.IsInitialized())
    {
-      if (auto result = ThePushBridge.Init(ableton::DeviceType::Push2); result.Failed())
+      if (auto result = ThePushBridge.Init(); result.Failed())
       {
          mPushBridgeInitErrMsg = result.GetDescription();
          ofLog() << mPushBridgeInitErrMsg;
@@ -2019,7 +2020,7 @@ void Push2Control::OnMidiControl_Consume(MidiControl& control)
             int controlIndex = mHeldKnobIndex + mModuleViewOffset;
             if (controlIndex < mSliderControls.size() && (mScreenDisplayMode == ScreenDisplayMode::kNormal || mScreenDisplayMode == ScreenDisplayMode::kMap))
             {
-               mSliderControls[controlIndex]->ResetToOriginal();
+               mSliderControls[controlIndex]->ResetToDefault();
                mLastResetTime = gTime;
             }
          }

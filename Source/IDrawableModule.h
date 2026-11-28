@@ -142,6 +142,7 @@ public:
    std::vector<IDrawableModule*> GetChildren() const { return mChildren; }
    void GetChildrenNested(std::vector<IDrawableModule*>& out);
    virtual bool IsResizable() const { return false; }
+   virtual bool ShouldSaveSize() const { return IsResizable(); }
    virtual void Resize(float width, float height)
    {
       mWidth = width;
@@ -157,6 +158,7 @@ public:
    void SetUpPatchCables(std::string targets);
    void AddPatchCableSource(PatchCableSource* source);
    void RemovePatchCableSource(PatchCableSource* source);
+   void SwapPatchCableSources(PatchCableSource* a, PatchCableSource* b); //swaps their order within the module, which determines the order that they're saved in
    bool TestClick(float x, float y, bool right, bool testOnly = false) override;
    std::string GetTypeName() const { return mTypeName; }
    ModuleCategory GetModuleCategory() const { return mModuleCategory; }
@@ -261,6 +263,9 @@ private:
    virtual void SaveLayout(ofxJSONElement& moduleInfo) {}
    virtual void SetUpFromSaveData() {}
    virtual bool ShouldSavePatchCableSources() const { return true; }
+   virtual bool ShouldShowTriangleMenu() const { return true; }
+   virtual bool ShouldShowReceiveIndicators() const { return true; }
+   virtual bool ShouldForceExactDimensions() const { return false; }
    void ForcePosition();
    void DrawGlobal();
 
