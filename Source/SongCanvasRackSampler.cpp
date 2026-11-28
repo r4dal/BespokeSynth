@@ -878,6 +878,9 @@ void SongCanvasRackSampler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
       drawSettings.end = mSample->LengthInSamples();
       if (clip->mDuration >= 0)
          drawSettings.end = MIN(drawSettings.end, (float)((clip->mTrimStart + clip->mDuration * clip->GetPlaybackRate()) * mSample->GetOriginalSampleRate()));
+      const float clipSamples = drawSettings.end - drawSettings.start;
+      drawSettings.end = drawSettings.start + clipSamples * element->mVisibleEnd;
+      drawSettings.start += clipSamples * element->mVisibleStart;
       DrawAudioBuffer(rect.width, rect.height - 9, mSample->Data(), drawSettings);
 
       if (clip->mPitch != 48 && rect.width > 30)

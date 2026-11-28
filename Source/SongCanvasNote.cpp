@@ -66,6 +66,12 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
    mBufferedRect = rect;
    if (rect.width > 0)
    {
+      const ofRectangle fullRect = GetRect(false, wrapped, offset);
+      if (fullRect.width > 0)
+      {
+         mVisibleStart = ofClamp((rect.x - fullRect.x) / fullRect.width, 0, 1);
+         mVisibleEnd = ofClamp((rect.x + rect.width - fullRect.x) / fullRect.width, 0, 1);
+      }
       float addedTextYOffset = 0;
       bool isActive = mSongCanvas->IsEnabled() && mSongCanvas->IsLayerActive(mRow);
       bool isPlaying = isActive && mSongCanvas->IsCanvasElementActive(this);

@@ -31,6 +31,10 @@ public:
    float mTextDrawXOffset = 2;
    float mTextDrawYOffset = 0;
 
+   //The part of the clip currently drawn, from 0 to 1. Less than all of it when scrolled partly out of view.
+   float mVisibleStart{ 0 };
+   float mVisibleEnd{ 1 };
+
    ofColor mCurrentColor;
    ofColor mCurrentColorGrad;
 
