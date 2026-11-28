@@ -12,24 +12,15 @@ using namespace juce;
 SongCanvasRackSampler::SongCanvasRackSampler(const std::string& partName, SongCanvas* songCanvas)
 : SongCanvasAudioRackElement(partName, GetFlowGridElementType(), songCanvas)
 , mWriteBuffer(gBufferSize)
-, mPolyMgr(this)
 , mSampleButton(this)
 {
    SetColor(ofColor::green);
    mVoiceParams.mVol = mMemVolume;
    mVoiceParams.mAdsr.Set(10, 0, 1, 10);
    mMemADSR = mVoiceParams.mAdsr;
-   mVoiceParams.mSample = mSample;
-   mVoiceParams.mSamplePitch = 48;
 
    mSampleDisplayNameWidth = mSampleDisplayNameWidthDefault;
    mDrawAudioBufferSettings.maxChannels = 1;
-
-   mPolyMgr.Init([](IDrawableModule* owner)
-                 {
-                    return std::unique_ptr<IMidiVoice>(std::make_unique<SampleVoice>(owner));
-                 },
-                 &mVoiceParams);
 }
 SongCanvasRackSampler::~SongCanvasRackSampler()
 {
@@ -41,10 +32,10 @@ void SongCanvasRackSampler::KillAudio()
    std::unique_lock<std::recursive_mutex> lock;
    if (mSongCanvas)
       lock = std::unique_lock<std::recursive_mutex>(mSongCanvas->GetAudioStateMutex());
-   ClearStreams();
-   if (mSample)
+   for (auto& stream : mStreams)
    {
-      mPolyMgr.KillAll();
+      if (stream.mPreview)
+         stream.mReleasing = true;
    }
 }
 void SongCanvasRackSampler::CreateUIControls()
@@ -193,15 +184,8 @@ void SongCanvasRackSampler::SetSample(Sample* sample)
 
    ClearStreams();
    if (sample != mSample && mSample)
-   {
-      mPolyMgr.KillAll();
       delete mSample;
-   }
    mSample = sample;
-   mVoiceParams.mSample = mSample;
-   //Compensates for files whose sample rate differs from the engine's, when previewing.
-   if (mSample && mSample->GetSampleRateRatio() > 0)
-      mVoiceParams.mSamplePitch = 48 - 12 * std::log2(mSample->GetSampleRateRatio());
 
    sample->SetPlayPosition(0);
    mSampleDisplayNameWidth = mSampleDisplayNameWidthDefault;
@@ -273,14 +257,32 @@ void SongCanvasRackSampler::SetSample(Sample* sample)
    }
 }
 
-int SongCanvasRackSampler::PlaySample(int notePitch)
+void SongCanvasRackSampler::PlaySample(int notePitch)
 {
    std::unique_lock<std::recursive_mutex> lock;
    if (mSongCanvas)
       lock = std::unique_lock<std::recursive_mutex>(mSongCanvas->GetAudioStateMutex());
-   NoteMessage note(NextBufferTime(mSongCanvas), notePitch, 127);
-   return mPolyMgr.Start(note.time, note.pitch, note.velocity / 127.0f, note.voiceIdx, note.modulation);
+   if (!mSample)
+      return;
+
+   ClipStream* stream = AllocateStream();
+   stream->mNote = nullptr;
+   stream->mActive = true;
+   stream->mPreview = true;
+   stream->mReleasing = false;
+   stream->mEnvelopeRelease = false;
+   stream->mPos = 0;
+   stream->mStep = std::exp2((notePitch - 48) / 12.0) * mSample->GetOriginalSampleRate() * gInvSampleRateMs / 1000;
+   stream->mOffset = 0;
+   stream->mGain = 1;
+   stream->mUseEnvelope = mADSREnabled;
+   if (stream->mUseEnvelope)
+   {
+      stream->mEnvelope.Clear();
+      stream->mEnvelope.Start(gTime, 1, mVoiceParams.mAdsr);
+   }
 }
+
 void SongCanvasRackSampler::Process(double time)
 {
    //PROFILE stuff is in the Song Canvas
@@ -310,25 +312,15 @@ void SongCanvasRackSampler::Process(double time)
    for (const auto& stream : mStreams)
       anyActive |= stream.mActive;
 
-   //Previews (clicking the sample) are handled by the mPolyMgr.
-   bool anyPreview = false;
-   for (int i = 0; i < kNumVoices; ++i)
-      anyPreview |= mPolyMgr.GetVoiceInfo(i).mPitch != -1;
-   if (anyPreview)
-   {
-      ComputeSliders(0);
-      mPolyMgr.Process(time, &mWriteBuffer, bufferSize);
-   }
-
    mSample->LockDataMutex(false);
 
    //Streams can start and finish within one buffer, so also check what was written.
-   for (int ch = 0; ch < numChannels && !anyActive && !anyPreview; ++ch)
+   for (int ch = 0; ch < numChannels && !anyActive; ++ch)
    {
       for (int i = 0; i < bufferSize && !anyActive; ++i)
          anyActive = mWriteBuffer.GetChannel(ch)[i] != 0;
    }
-   if (!anyActive && !anyPreview)
+   if (!anyActive)
       return;
 
    //Send it over to the mixer.
@@ -377,7 +369,7 @@ void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
    //Release streams whose clip is no longer around.
    for (auto& stream : mStreams)
    {
-      if (!stream.mActive || stream.mReleasing)
+      if (!stream.mActive || stream.mReleasing || stream.mPreview)
          continue;
       if (std::find(clips.begin(), clips.begin() + numClips, stream.mNote) == clips.begin() + numClips)
       {
@@ -445,6 +437,7 @@ void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
             stream = AllocateStream();
             stream->mNote = clip;
             stream->mActive = true;
+            stream->mPreview = false;
             stream->mReleasing = false;
             stream->mEnvelopeRelease = false;
             stream->mPos = target;
@@ -536,7 +529,7 @@ void SongCanvasRackSampler::RenderStream(ClipStream& stream, double time, int bu
          mWriteBuffer.GetChannel(ch)[bufferPos] += ofLerp(source[pos], source[pos + 1], blend) * gain;
       }
    }
-   else if (stream.mReleasing)
+   else if (stream.mReleasing || stream.mPreview) //A preview ends with the file.
    {
       stream.mActive = false;
    }

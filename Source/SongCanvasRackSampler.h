@@ -35,7 +35,7 @@ public:
    void ButtonClicked(ClickButton* button, double time) override;
    bool MouseMoved(float x, float y) override;
    void SetSample(Sample* sample);
-   int PlaySample(int notePitch = 48);
+   void PlaySample(int notePitch = 48); //Preview, independent of the timeline.
    void OnPostResize() override;
    void OnClicked(float x, float y, bool right) override;
    void SongCanvasOptionsUpdated() override;
@@ -116,6 +116,7 @@ private:
       const SongCanvasNote* mNote{ nullptr }; //Only used as an identifier once released.
       bool mActive{ false };
       bool mReleasing{ false };
+      bool mPreview{ false };
       bool mUseEnvelope{ false };
       bool mEnvelopeRelease{ false }; //Released at the end of its clip, so the envelope tail plays out.
       double mPos{ 0 }; //In file samples.
@@ -163,8 +164,6 @@ private:
    float mExpandPropertiesWidth{ 0 };
    ofVec2f mExpandPropertiesTrianglePos{ 0, 0 };
    ChannelBuffer mWriteBuffer;
-   int mSamplesPlaying{ 0 };
-   PolyphonyMgr mPolyMgr;
    SampleVoiceParams mVoiceParams{};
    float mSampleDisplayNameWidth{ 0 };
    const float mSampleDisplayNameWidthDefault{ 55 };
