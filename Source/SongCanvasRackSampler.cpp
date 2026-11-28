@@ -38,6 +38,7 @@ SongCanvasRackSampler::~SongCanvasRackSampler()
 
 void SongCanvasRackSampler::KillAudio()
 {
+   ClearStreams();
    if (mSample)
    {
       mPolyMgr.KillAll();
@@ -58,83 +59,60 @@ void SongCanvasRackSampler::CreateUIControls()
 
 void SongCanvasRackSampler::OnEnter(SongCanvasNote* element, double time)
 {
-   if (mSample)
-   {
-      if (!mSample->IsSampleLoading())
-      {
-         Excite(1);
-         int voice = PlaySample(GetPitchFromNote(element));
-         mVoiceNoteMap[voice] = element;
-         mVoiceNoteTime[voice] = NextBufferTime(mSongCanvas);
-      }
-   }
+   //Audio follows the playhead in ProcessClips(), this is only visual feedback.
+   if (mSample && !mSample->IsSampleLoading())
+      Excite(1);
 }
 void SongCanvasRackSampler::OnExit(SongCanvasNote* element, double time)
 {
-   int i = 0;
-   for (auto& note : mVoiceNoteMap)
+}
+
+void SongCanvasRackSampler::ApplyClipLength(SongCanvasNoteSampler* element)
+{
+   if (!mSample || mSample->LengthInSamples() <= 0)
+      return;
+
+   const double fileLength = mSample->LengthInSeconds();
+   const double rate = element->GetPlaybackRate();
+   element->mTrimStart = std::clamp(element->mTrimStart, 0.0, fileLength);
+   if (element->mDuration < 0)
+      element->mDuration = (fileLength - element->mTrimStart) / rate;
+
+   const double secondsPerCanvas = mSongCanvas->GetCanvasLengthInMeasures() * TheTransport->MsPerBar() / 1000;
+   if (secondsPerCanvas > 0)
+      element->SetEnd(element->GetStart() + element->mDuration / secondsPerCanvas);
+}
+
+float SongCanvasRackSampler::ConstrainNoteResize(SongCanvasNote* element, float input, bool isStartEdge)
+{
+   auto* clip = dynamic_cast<SongCanvasNoteSampler*>(element);
+   const double secondsPerCanvas = mSongCanvas->GetCanvasLengthInMeasures() * TheTransport->MsPerBar() / 1000;
+   if (!clip || !mSample || mSample->LengthInSamples() <= 0 || secondsPerCanvas <= 0)
+      return input;
+
+   const double kMinClipSeconds = .01;
+   const double rate = clip->GetPlaybackRate();
+   const double start = clip->GetStart();
+   const double end = clip->GetEnd();
+
+   if (isStartEdge)
    {
-      if (note == element)
-      {
-         mPolyMgr.Stop(mVoiceNoteTime[i], dynamic_cast<SongCanvasNoteSampler*>(element)->mPitch, i);
-         note = nullptr;
-         mVoiceNoteTime[i] = 0;
-         break;
-      }
-      i++;
+      //Trims the front of the clip. The audio stays where it is on the timeline.
+      const double earliest = start - clip->mTrimStart / rate / secondsPerCanvas;
+      const double latest = end - kMinClipSeconds / secondsPerCanvas;
+      const double newStart = MAX(earliest, MIN(latest, (double)input));
+      const double deltaSeconds = (newStart - start) * secondsPerCanvas;
+      clip->mTrimStart = MAX(0.0, clip->mTrimStart + deltaSeconds * rate);
+      clip->mDuration = (end - newStart) * secondsPerCanvas;
+      return newStart;
    }
-}
 
-int SongCanvasRackSampler::GetPitchFromNote(SongCanvasNote* element)
-{
-   if (!element)
-      return 48;
-   return GetPitchFromCanvasElementSize(element->GetEnd() - element->GetStart());
-}
-
-int SongCanvasRackSampler::GetPitchFromCanvasElementSize(float size)
-{
-   if (size <= 0.0f)
-   {
-      return 0;
-   }
-   float sampleSize = GetSampleLengthForCanvasInPitchBase();
-   double ratio = static_cast<double>(sampleSize) / static_cast<double>(size);
-
-   // Calculate the pitch shift in semitones (Delta P).
-   // Delta P = 12 * log2(Ratio).
-   double deltaPitch = 12.0 * std::log2(ratio);
-
-   int calculatedPitch = static_cast<int>(std::round(48.0 + deltaPitch));
-
-   return calculatedPitch;
-}
-
-float SongCanvasRackSampler::GetCanvasElementSizeFromPitch(int notePitch)
-{
-   float sampleSize = GetSampleLengthForCanvasInPitchBase();
-   //Sometimes its good practice to cram a little bit of math. It goes a long way...
-   //Theory still hazy though.
-   //- Ark
-   return sampleSize / exp2f((static_cast<float>(notePitch) - 48.0f) / 12);
-}
-
-//Updates a sample length visually based on the pitch reflected in its size.
-void SongCanvasRackSampler::UpdateSampleLength(SongCanvasNoteSampler* element)
-{
-   //Position of a canvas element. 0 -> measure 0. 1 -> measure max.
-   float sampleLength;
-   if (element->mPitch != mCachedPitch)
-   {
-      sampleLength = GetSampleLengthForCanvasInPitchBase();
-      mCachedPitch = element->mPitch;
-      mCachedSize = sampleLength;
-   }
-   else
-      sampleLength = mCachedSize;
-
-   float start = element->GetStart();
-   element->SetEnd(start + sampleLength);
+   //Trims or extends the back of the clip, up to the end of the file.
+   const double shortest = start + kMinClipSeconds / secondsPerCanvas;
+   const double longest = start + (mSample->LengthInSeconds() - clip->mTrimStart) / rate / secondsPerCanvas;
+   const double newEnd = MIN(longest, MAX(shortest, (double)input));
+   clip->mDuration = (newEnd - start) * secondsPerCanvas;
+   return newEnd;
 }
 
 void SongCanvasRackSampler::LoadFileSample()
@@ -177,11 +155,21 @@ bool SongCanvasRackSampler::MouseMoved(float x, float y)
 }
 void SongCanvasRackSampler::SetSample(Sample* sample)
 {
+   std::unique_lock<std::recursive_mutex> lock;
+   if (mSongCanvas)
+      lock = std::unique_lock<std::recursive_mutex>(mSongCanvas->GetAudioStateMutex());
+
+   ClearStreams();
    if (sample != mSample && mSample)
+   {
+      mPolyMgr.KillAll();
       delete mSample;
+   }
    mSample = sample;
    mVoiceParams.mSample = mSample;
-   mCachedPitch = -1;
+   //Compensates for files whose sample rate differs from the engine's, when previewing.
+   if (mSample && mSample->GetSampleRateRatio() > 0)
+      mVoiceParams.mSamplePitch = 48 - 12 * std::log2(mSample->GetSampleRateRatio());
 
    sample->SetPlayPosition(0);
    mSampleDisplayNameWidth = mSampleDisplayNameWidthDefault;
@@ -243,15 +231,14 @@ void SongCanvasRackSampler::SetSample(Sample* sample)
          //Position of a canvas element. 0 -> measure 0. 1 -> measure max.
          for (auto e : r)
          {
-            UpdateSampleLength(dynamic_cast<SongCanvasNoteSampler*>(e));
+            auto* clip = dynamic_cast<SongCanvasNoteSampler*>(e);
+            clip->mTrimStart = 0; //Trimming belonged to the previous sample.
+            clip->mDuration = -1;
+            ApplyClipLength(clip);
          }
+         mSongCanvas->MarkCanvasDirty();
       }
    }
-}
-
-float SongCanvasRackSampler::GetSampleLengthForCanvasInPitchBase()
-{
-   return mSample->LengthInSeconds() / (TheTransport->MsPerBar() / 1000) / mSongCanvas->GetMeasureCount();
 }
 
 int SongCanvasRackSampler::PlaySample(int notePitch)
@@ -263,19 +250,10 @@ void SongCanvasRackSampler::Process(double time)
 {
    //PROFILE stuff is in the Song Canvas
 
-   if (!mEnabled || mSample == nullptr || GetMixerBuffer() == nullptr)
-      return;
-
-   //Skip processing if no voices are currently playing.
-   bool anyActive = false;
-   for (int i = 0; i < kNumVoices; ++i)
+   if (!mEnabled || mSample == nullptr || GetMixerBuffer() == nullptr || mSample->IsSampleLoading())
    {
-      const VoiceInfo& info = mPolyMgr.GetVoiceInfo(i);
-      if (info.mPitch != -1)
-      {
-         anyActive = true;
-         break;
-      }
+      ClearStreams();
+      return;
    }
 
    int numChannels = 2;
@@ -284,21 +262,39 @@ void SongCanvasRackSampler::Process(double time)
    //It also looks bad if we don't.
    GetMixerBuffer()->SetNumActiveChannels(numChannels);
 
-   if (!anyActive)
-      return;
-
    int bufferSize = GetMixerBuffer()->BufferSize();
-   ComputeSliders(0);
 
    //Cleanup
    mWriteBuffer.SetNumActiveChannels(numChannels);
    mWriteBuffer.Clear();
 
-   //Sample data is processed by the mPolyMgr, saving us a ton of work here.
    mSample->LockDataMutex(true);
-   mPolyMgr.Process(time, &mWriteBuffer, bufferSize);
+
+   ProcessClips(time, bufferSize);
+   bool anyActive = false;
+   for (const auto& stream : mStreams)
+      anyActive |= stream.mActive;
+
+   //Previews (clicking the sample) are handled by the mPolyMgr.
+   bool anyPreview = false;
+   for (int i = 0; i < kNumVoices; ++i)
+      anyPreview |= mPolyMgr.GetVoiceInfo(i).mPitch != -1;
+   if (anyPreview)
+   {
+      ComputeSliders(0);
+      mPolyMgr.Process(time, &mWriteBuffer, bufferSize);
+   }
+
    mSample->LockDataMutex(false);
 
+   //Streams can start and finish within one buffer, so also check what was written.
+   for (int ch = 0; ch < numChannels && !anyActive && !anyPreview; ++ch)
+   {
+      for (int i = 0; i < bufferSize && !anyActive; ++i)
+         anyActive = mWriteBuffer.GetChannel(ch)[i] != 0;
+   }
+   if (!anyActive && !anyPreview)
+      return;
 
    //Send it over to the mixer.
    for (int ch = 0; ch < mWriteBuffer.NumActiveChannels(); ++ch)
@@ -306,6 +302,217 @@ void SongCanvasRackSampler::Process(double time)
       GetVizBuffer()->WriteChunk(mWriteBuffer.GetChannel(ch), mWriteBuffer.BufferSize(), ch); //This allows the element to bounce.
       Add(GetMixerBuffer()->GetChannel(ch), mWriteBuffer.GetChannel(ch), gBufferSize);
    }
+}
+
+void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
+{
+   const double msPerBar = TheTransport->MsPerBar();
+   const bool tempoChanged = msPerBar != mStreamMsPerBar;
+   mStreamMsPerBar = msPerBar;
+
+   const double canvasMeasures = mSongCanvas->GetCanvasLengthInMeasures();
+   const double secondsPerMeasure = msPerBar / 1000;
+   const double fileRate = mSample->GetOriginalSampleRate();
+
+   //Gather the clips of this rack that can currently be heard.
+   std::array<SongCanvasNoteSampler*, kMaxClipsPerBuffer> clips{ };
+   int numClips = 0;
+   double firstMeasure = 0;
+   double lastMeasure = 0;
+   const bool playing = IsRackEnabled() &&
+                        mSongCanvas->GetPlayheadMeasures(0, firstMeasure) &&
+                        mSongCanvas->GetPlayheadMeasures(bufferSize - 1, lastMeasure);
+   if (playing)
+   {
+      for (auto* note : mSongCanvas->GetAudioNotes())
+      {
+         if (numClips == kMaxClipsPerBuffer)
+            break;
+         if (note->GetRackElement() != this || !mSongCanvas->IsLayerActive(note->mRow))
+            continue;
+         const double start = note->GetStart() * canvasMeasures;
+         const double end = note->GetEnd() * canvasMeasures;
+         const bool jumps = lastMeasure < firstMeasure; //Looping within this buffer.
+         const bool audible = jumps ? (end > firstMeasure && start <= firstMeasure) || (end > lastMeasure && start <= lastMeasure) : (end > firstMeasure && start <= lastMeasure);
+         if (audible)
+            clips[numClips++] = dynamic_cast<SongCanvasNoteSampler*>(note);
+      }
+   }
+
+   //Release streams whose clip is no longer around.
+   for (auto& stream : mStreams)
+   {
+      if (!stream.mActive || stream.mReleasing)
+         continue;
+      if (std::find(clips.begin(), clips.begin() + numClips, stream.mNote) == clips.begin() + numClips)
+      {
+         //Did the playhead simply run past the end of the clip?
+         const double fileEnd = stream.mPos + stream.mStep * bufferSize;
+         bool atClipEnd = false;
+         for (auto* note : mSongCanvas->GetAudioNotes())
+         {
+            auto* clip = dynamic_cast<SongCanvasNoteSampler*>(note);
+            if (note == stream.mNote && playing && clip)
+            {
+               const double clipEndPos = (clip->mTrimStart + clip->mDuration * clip->GetPlaybackRate()) * fileRate;
+               atClipEnd = stream.mPos < clipEndPos + stream.mStep * 2 && fileEnd >= clipEndPos - stream.mStep * 2;
+            }
+         }
+         ReleaseStream(stream, time, atClipEnd);
+      }
+   }
+
+   //If the playhead moves further than this from where a stream expects it, the stream jumps to it.
+   const double kResyncSeconds = .004;
+   const double tolerance = kResyncSeconds * fileRate;
+
+   for (int i = 0; i < bufferSize; ++i)
+   {
+      const double sampleTime = time + i * gInvSampleRateMs;
+      ComputeSliders(i);
+      const float volume = mVoiceParams.mVol * mVoiceParams.mVol;
+
+      double measure = 0;
+      const bool moving = playing && mSongCanvas->GetPlayheadMeasures(i, measure);
+
+      for (int c = 0; c < numClips; ++c)
+      {
+         SongCanvasNoteSampler* clip = clips[c];
+         const double start = clip->GetStart() * canvasMeasures;
+         const double end = clip->GetEnd() * canvasMeasures;
+         ClipStream* stream = FindStream(clip);
+
+         if (!moving || measure < start || measure >= end)
+         {
+            if (stream)
+               ReleaseStream(*stream, sampleTime, moving && measure >= end);
+            continue;
+         }
+
+         const double rate = clip->GetPlaybackRate();
+         const double step = rate * fileRate * gInvSampleRateMs / 1000;
+         const double target = (clip->mTrimStart + (measure - start) * secondsPerMeasure * rate) * fileRate;
+
+         if (stream)
+         {
+            //A tempo change moves the target, but the audio should carry on uninterrupted.
+            if (tempoChanged && i == 0)
+               stream->mOffset = stream->mPos - target;
+            else if (std::abs(target + stream->mOffset - stream->mPos) > tolerance)
+            {
+               ReleaseStream(*stream, sampleTime, false);
+               stream = nullptr;
+            }
+         }
+
+         if (!stream)
+         {
+            stream = AllocateStream();
+            stream->mNote = clip;
+            stream->mActive = true;
+            stream->mReleasing = false;
+            stream->mEnvelopeRelease = false;
+            stream->mPos = target;
+            stream->mOffset = 0;
+            stream->mUseEnvelope = mADSREnabled;
+            //Starting at the very beginning of the file keeps the attack intact, anywhere else fades in.
+            stream->mGain = (stream->mUseEnvelope || target < tolerance) ? 1.0f : 0.0f;
+            if (stream->mUseEnvelope)
+            {
+               stream->mEnvelope.Clear();
+               stream->mEnvelope.Start(sampleTime, 1, mVoiceParams.mAdsr);
+            }
+         }
+         stream->mStep = step;
+      }
+
+      for (auto& stream : mStreams)
+      {
+         if (stream.mActive)
+            RenderStream(stream, sampleTime, i, volume);
+      }
+   }
+}
+
+SongCanvasRackSampler::ClipStream* SongCanvasRackSampler::FindStream(const SongCanvasNote* note)
+{
+   for (auto& stream : mStreams)
+   {
+      if (stream.mActive && !stream.mReleasing && stream.mNote == note)
+         return &stream;
+   }
+   return nullptr;
+}
+
+SongCanvasRackSampler::ClipStream* SongCanvasRackSampler::AllocateStream()
+{
+   for (auto& stream : mStreams)
+   {
+      if (!stream.mActive)
+         return &stream;
+   }
+   for (auto& stream : mStreams)
+   {
+      if (stream.mReleasing)
+         return &stream;
+   }
+   return &mStreams[0];
+}
+
+void SongCanvasRackSampler::ReleaseStream(ClipStream& stream, double time, bool atClipEnd)
+{
+   stream.mReleasing = true;
+   if (stream.mUseEnvelope && atClipEnd)
+   {
+      stream.mEnvelopeRelease = true;
+      stream.mEnvelope.Stop(time, false);
+   }
+}
+
+void SongCanvasRackSampler::RenderStream(ClipStream& stream, double time, int bufferPos, float volume)
+{
+   const double kDeclickMs = 2;
+   const float fadeStep = gInvSampleRateMs / kDeclickMs;
+
+   if (!stream.mReleasing)
+      stream.mGain = MIN(1.0f, stream.mGain + fadeStep);
+   else if (!stream.mEnvelopeRelease)
+      stream.mGain -= fadeStep;
+
+   const int length = mSample->LengthInSamples();
+   if (stream.mGain <= 0 || (stream.mEnvelopeRelease && stream.mEnvelope.IsDone(time)))
+   {
+      stream.mActive = false;
+      return;
+   }
+
+   if (stream.mPos >= 0 && stream.mPos < length - 1)
+   {
+      float gain = stream.mGain * volume;
+      if (stream.mUseEnvelope)
+         gain *= stream.mEnvelope.Value(time);
+
+      ChannelBuffer* data = mSample->Data();
+      const int pos = static_cast<int>(stream.mPos);
+      const float blend = static_cast<float>(stream.mPos - pos);
+      for (int ch = 0; ch < mWriteBuffer.NumActiveChannels(); ++ch)
+      {
+         const float* source = data->GetChannel(MIN(ch, data->NumActiveChannels() - 1));
+         mWriteBuffer.GetChannel(ch)[bufferPos] += ofLerp(source[pos], source[pos + 1], blend) * gain;
+      }
+   }
+   else if (stream.mReleasing)
+   {
+      stream.mActive = false;
+   }
+
+   stream.mPos += stream.mStep;
+}
+
+void SongCanvasRackSampler::ClearStreams()
+{
+   for (auto& stream : mStreams)
+      stream.mActive = false;
 }
 
 void SongCanvasRackSampler::DrawRackGraphics()
@@ -618,11 +825,8 @@ void SongCanvasRackSampler::SetupCanvasPart(SongCanvasNote* element)
 {
    element->mCurrentColor = mCanvasSamplerColor;
    element->mCurrentColorGrad = mCanvasSamplerColor2;
-   if (mSample && mSCLoadingDone)
-   {
-      float sampleLength = GetSampleLengthForCanvasInPitchBase();
-      element->SetEnd(element->GetStart() + sampleLength);
-   }
+   if (mSCLoadingDone)
+      ApplyClipLength(dynamic_cast<SongCanvasNoteSampler*>(element));
 }
 void SongCanvasRackSampler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRectangle rect)
 {
@@ -633,8 +837,14 @@ void SongCanvasRackSampler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
       ofPushMatrix();
       ofTranslate(rect.x, rect.y + 9);
 
-      //Draw the buffer
-      DrawAudioBuffer(rect.width, rect.height - 9, mSample->Data(), mDrawAudioBufferSettings);
+      //Draw the part of the buffer covered by this clip.
+      auto* clip = dynamic_cast<SongCanvasNoteSampler*>(element);
+      DrawAudioBufferSettings drawSettings = mDrawAudioBufferSettings;
+      drawSettings.start = clip->mTrimStart * mSample->GetOriginalSampleRate();
+      drawSettings.end = mSample->LengthInSamples();
+      if (clip->mDuration >= 0)
+         drawSettings.end = MIN(drawSettings.end, (float)((clip->mTrimStart + clip->mDuration * clip->GetPlaybackRate()) * mSample->GetOriginalSampleRate()));
+      DrawAudioBuffer(rect.width, rect.height - 9, mSample->Data(), drawSettings);
       auto ds = element->GetDragState();
 
       if (ds != CanvasElementDragOperation::kNotDragged)
@@ -642,7 +852,7 @@ void SongCanvasRackSampler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
          if (ds == CanvasElementDragOperation::kLeftDrag || ds == CanvasElementDragOperation::kRightDrag)
          {
             float fontSize = 8;
-            int pitch = GetPitchFromNote(element);
+            int pitch = clip->mPitch;
             std::string sizeText;
             bool renderAll = false;
             float allMaxWidth;
@@ -667,10 +877,7 @@ void SongCanvasRackSampler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
                }
                case SongCanvas::EnumSamplerAudioResizeText::Time:
                {
-                  float sampleLength = mSample->LengthInSeconds();
-                  float pitchDifference = 48 - pitch;
-                  float percent = powf(2, pitchDifference / 12.0f);
-                  sizeText = ofGetSecondsToTimeMMSS(sampleLength * percent, false, false, true);
+                  sizeText = ofGetSecondsToTimeMMSS(MAX(0, clip->mDuration), false, false, true);
                   break;
                }
                case SongCanvas::EnumSamplerAudioResizeText::All:
@@ -679,12 +886,11 @@ void SongCanvasRackSampler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
 
                   float pitchDifference = 48 - pitch;
                   float percent = powf(2, pitchDifference / 12.0f);
-                  float sampleLength = mSample->LengthInSeconds();
                   sizeText = NoteName(pitch, false, true);
 
                   std::string txS1, txS2;
                   txS1 = ofToString(roundf(percent * 100)) + "%";
-                  txS2 = ofGetSecondsToTimeMMSS(sampleLength * percent, false, false, true);
+                  txS2 = ofGetSecondsToTimeMMSS(MAX(0, clip->mDuration), false, false, true);
 
                   allMaxWidth = MAX(gFont.GetStringWidth(txS1, fontSize), gFont.GetStringWidth(txS2, fontSize));
 
@@ -749,59 +955,17 @@ void SongCanvasRackSampler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
 }
 
 
-float SongCanvasRackSampler::GetNotePosQuantizationOverride(SongCanvasNote* element, float input, int context)
-{
-   if (!mSample)
-      return -1;
-
-   //Goal is to evenly snap these to pitch.
-   int side = context; //0 = Left side dragging, 1 = Right side dragging.
-
-   //The input is 0-1, 0 at the start hand of the canvas, and 1 at the end of the canvas.
-   //We will set our snap alignment to the opposite side to the side being dragged.
-   float size;
-
-   //We also need to know the ends, thankfully they come pre-normalized.
-   float start = element->GetStart();
-   float end = element->GetEnd();
-
-   //Let's also get the min max sizes and use those as caps.
-   float minPitchSize = GetCanvasElementSizeFromPitch(127);
-   float maxPitchSize = GetCanvasElementSizeFromPitch(0);
-
-
-   if (side == 0) //If we're dragging the left side, we'll snap backwards from the end
-      size = MAX(minPitchSize, end - input);
-   else //If we're dragging the right side, we'll snap from the start.
-      size = MAX(minPitchSize, input - start);
-
-
-   //Now that we have a side, let's get a pitch estimate
-   int elPitch = GetPitchFromCanvasElementSize(size);
-
-   //Now we estimate the true size of the sample at that pitch
-   float pitchSize = GetCanvasElementSizeFromPitch(elPitch);
-   pitchSize = CLAMP(pitchSize, minPitchSize, maxPitchSize);
-
-   dynamic_cast<SongCanvasNoteSampler*>(element)->mPitch = elPitch; //Write our pitch!
-
-   //Now we have everything we need. Let's calculate the snap position.
-   if (side == 0)
-      return end - pitchSize;
-   else
-      return start + pitchSize;
-}
 void SongCanvasRackSampler::OnTempoUpdated()
 {
    SongCanvasAudioRackElement::OnTempoUpdated();
-   mCachedPitch = -1;
 
-   //If this happens, we need to update all of our samples, since they will no longer align with the time.
+   //Clips keep their duration in seconds, so they cover a different number of measures.
    auto r = mSongCanvas->GetAllCanvasElementsOfRack(this);
    for (int i = 0; i < r.size(); ++i)
    {
-      UpdateSampleLength(dynamic_cast<SongCanvasNoteSampler*>(r[i]));
+      ApplyClipLength(dynamic_cast<SongCanvasNoteSampler*>(r[i]));
    }
+   mSongCanvas->MarkCanvasDirty();
 }
 
 
@@ -1092,11 +1256,18 @@ void SongCanvasNoteSampler::SaveState(FileStreamOut& out)
 {
    SongCanvasNote::SaveState(out);
    out << mPitch;
+   out << mTrimStart;
+   out << mDuration;
 }
 void SongCanvasNoteSampler::LoadState(FileStreamIn& in)
 {
    SongCanvasNote::LoadState(in);
    in >> mPitch;
+   if (GetSongCanvas()->GetLoadingRev() >= 11)
+   {
+      in >> mTrimStart;
+      in >> mDuration;
+   }
 }
 CanvasElement* SongCanvasNoteSampler::CreateDuplicate() const
 {
@@ -1106,6 +1277,8 @@ CanvasElement* SongCanvasNoteSampler::CreateDuplicate() const
    element->mOffset = mOffset;
    element->mLength = mLength;
    element->mPitch = mPitch;
+   element->mTrimStart = mTrimStart;
+   element->mDuration = mDuration;
    element->SetupBase(GetRackElement());
    return element;
 }

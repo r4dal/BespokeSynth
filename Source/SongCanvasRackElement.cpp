@@ -413,40 +413,116 @@ void SongCanvasRackEnabler::OnExit(SongCanvasNote* element, double time)
       }
    }
 }
+namespace
+{
+   struct EnablerColor
+   {
+      const char* name;
+      ofColor color;
+   };
+
+   const std::array<EnablerColor, SongCanvasRackEnabler::kNumColors> kEnablerPalette{ {
+   { "red", ofColor(225, 80, 80) },
+   { "orange", ofColor(235, 145, 50) },
+   { "yellow", ofColor(220, 205, 70) },
+   { "teal", ofColor(50, 190, 170) },
+   { "blue", ofColor(75, 135, 235) },
+   { "purple", ofColor(150, 105, 230) },
+   { "pink", ofColor(225, 95, 175) },
+   { "grey", ofColor(180, 180, 180) },
+   } };
+
+   const int kInvertOption = 10;
+   const int kFirstColorOption = 100;
+
+   ofColor ScaleColor(ofColor color, float scale)
+   {
+      return ofColor(color.r * scale, color.g * scale, color.b * scale);
+   }
+}
+
 void SongCanvasRackEnabler::HandleRightClickDropdown(int optionValue)
 {
-   if (optionValue == 10)
+   if (optionValue == kInvertOption)
    {
       mEnablerInverted = !mEnablerInverted;
-      if (mEnablerInverted)
-      {
-         SetColor(ofColor(40, 40, 40));
-         SetColorOutline(ofColor(255, 255, 255));
-      }
-      else
-      {
-         SetColor(ofColor(255, 255, 255));
-      }
-      auto nts = mSongCanvas->GetAllCanvasElementsOfRack(this);
-      for (auto n : nts)
-      {
-         SetupCanvasPart(n);
-      }
+      ApplyRackColor();
+      RefreshCanvasParts();
+   }
+   else if (optionValue >= kFirstColorOption && optionValue < kFirstColorOption + kNumColors)
+   {
+      SetColorIndex(optionValue - kFirstColorOption);
    }
 }
 std::vector<DropdownListElement> SongCanvasRackEnabler::GetRightClickOptions()
 {
-   return std::vector{ DropdownListElement{ "invert", 10 } };
+   std::vector<DropdownListElement> options{ DropdownListElement{ "invert", kInvertOption } };
+   for (int i = 0; i < kNumColors; ++i)
+   {
+      std::string label = std::string("color: ") + kEnablerPalette[i].name;
+      if (i == mColorIndex)
+         label += " *";
+      options.push_back(DropdownListElement{ label, kFirstColorOption + i });
+   }
+   return options;
+}
+void SongCanvasRackEnabler::SetColorIndex(int index)
+{
+   mColorIndex = CLAMP(index, 0, kNumColors - 1);
+   ApplyRackColor();
+   RefreshCanvasParts();
+}
+void SongCanvasRackEnabler::AssignUnusedColor()
+{
+   std::array<int, kNumColors> useCount{ };
+   for (auto* rack : mSongCanvas->GetAllRackElements())
+   {
+      auto* other = dynamic_cast<SongCanvasRackEnabler*>(rack);
+      if (other != nullptr && other != this && other->mColorIndex != -1)
+         ++useCount[other->mColorIndex];
+   }
+   SetColorIndex(std::min_element(useCount.begin(), useCount.end()) - useCount.begin());
+}
+ofColor SongCanvasRackEnabler::GetPaletteColor() const
+{
+   if (mColorIndex == -1)
+      return ofColor(180, 180, 180);
+   return kEnablerPalette[mColorIndex].color;
+}
+void SongCanvasRackEnabler::ApplyRackColor()
+{
+   if (mEnablerInverted)
+   {
+      SetColor(ScaleColor(GetPaletteColor(), .25f));
+      SetColorOutline(GetPaletteColor());
+   }
+   else
+   {
+      SetColor(GetPaletteColor());
+   }
+}
+void SongCanvasRackEnabler::RefreshCanvasParts()
+{
+   for (auto* note : mSongCanvas->GetAllCanvasElementsOfRack(this))
+      SetupCanvasPart(note);
 }
 void SongCanvasRackEnabler::SaveState(FileStreamOut& out)
 {
    SongCanvasRackElement::SaveState(out);
    out << mEnablerInverted;
+   out << mColorIndex;
 }
 void SongCanvasRackEnabler::LoadState(FileStreamIn& in, int rev)
 {
    SongCanvasRackElement::LoadState(in, rev);
    in >> mEnablerInverted;
+   int colorIndex = -1;
+   if (rev >= 2)
+      in >> colorIndex;
+   if (colorIndex >= 0)
+      SetColorIndex(colorIndex);
+   else
+      AssignUnusedColor();
 }
 void SongCanvasRackEnabler::DrawRackGraphics()
 {
@@ -459,17 +535,17 @@ void SongCanvasRackEnabler::OnPostResize()
 
 void SongCanvasRackEnabler::SetupCanvasPart(SongCanvasNote* element)
 {
+   //Clips use darkened shades of the rack colour, so the white clip text stays readable.
    if (mEnablerInverted)
    {
-      element->mCurrentColor = mCanvasEnablerInvertColor;
-      element->mCurrentColorGrad = mCanvasEnablerInvertColor2;
+      element->mCurrentColor = ScaleColor(GetPaletteColor(), .45f);
+      element->mCurrentColorGrad = ScaleColor(GetPaletteColor(), .22f);
       element->mTextDrawYOffset = 2;
    }
-
    else
    {
-      element->mCurrentColor = mCanvasEnablerColor;
-      element->mCurrentColorGrad = mCanvasEnablerColor2;
+      element->mCurrentColor = ScaleColor(GetPaletteColor(), .75f);
+      element->mCurrentColorGrad = ScaleColor(GetPaletteColor(), .42f);
       element->mTextDrawYOffset = 0;
    }
 }
@@ -479,7 +555,7 @@ void SongCanvasRackEnabler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
    {
       ofRectangle seamRect = rect;
       seamRect.height = MIN(rect.y, 2);
-      ofSetColor(ofColor(200, 200, 200)); //Draw a seam.
+      ofSetColor(GetPaletteColor()); //Draw a seam.
       ofRect(seamRect, 0);
    }
 }

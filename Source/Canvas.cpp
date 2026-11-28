@@ -389,6 +389,7 @@ bool Canvas::MouseMoved(float x, float y)
                {
                   start = quantOver;
                }
+               start = element->ConstrainResize(start, true);
                element->SetStart(start, false);
             }
          }
@@ -418,6 +419,7 @@ bool Canvas::MouseMoved(float x, float y)
                {
                   end = quantOver;
                }
+               end = element->ConstrainResize(end, false);
                element->SetEnd(end);
             }
          }

@@ -21,6 +21,8 @@ public:
    uint32_t GetIndex() const { return mIndex; }
    Canvas* GetCanvas() const { return mCanvas; }
    float DragQuantizationOverride(float input, int context) override;
+   float ConstrainResize(float input, bool isStartEdge) override;
+   SongCanvas* GetSongCanvas() const { return mSongCanvas; }
 
    int GetRackParentId() const { return mRackParentID; }
    void LateDraw() const;

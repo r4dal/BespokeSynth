@@ -814,6 +814,10 @@ void SongCanvas::CanvasUpdated(Canvas* canvas)
    {
       auto elms = mCanvas->GetElements();
 
+      mAudioNotes.clear();
+      for (auto* element : elms)
+         mAudioNotes.push_back(dynamic_cast<SongCanvasNote*>(element));
+
       //How many chunks should we have?
       int colNum = mCanvas->GetNumCols();
 
@@ -1409,6 +1413,7 @@ void SongCanvas::ElementRemoved(CanvasElement* element)
 {
    std::lock_guard lock(mAudioStateMutex);
    SongCanvasNote* sElement = dynamic_cast<SongCanvasNote*>(element);
+   mAudioNotes.erase(std::remove(mAudioNotes.begin(), mAudioNotes.end(), sElement), mAudioNotes.end());
    //If any of them are playing, we send notes off.
    for (int i = 0; i < mActiveElements.size(); ++i)
    {
@@ -1904,6 +1909,8 @@ void SongCanvas::SaveState(FileStreamOut& out)
 void SongCanvas::LoadState(FileStreamIn& in, int rev)
 {
    mIsLoading = true;
+   mLoadingRev = rev;
+   mLastMsPerBar = -1; //Forces clip lengths to be refreshed once the tempo is known.
    int canvasLayerCount;
 
    //restore our canvas
@@ -2137,6 +2144,8 @@ void SongCanvas::AddNewRackPart(SongCanvasRackElement* element, bool autoSetup)
    if (autoSetup)
    {
       mRackGrid->AddFlowElement(element);
+      if (auto* enabler = dynamic_cast<SongCanvasRackEnabler*>(element))
+         enabler->AssignUnusedColor();
    }
 
    if (auto audioR = dynamic_cast<SongCanvasAudioRackElement*>(element))
@@ -2264,11 +2273,41 @@ bool SongCanvas::IsRackActive(SongCanvasRackElement* rackPart) const
 ///Audio Processing///
 //////////////////////
 
+bool SongCanvas::GetPlayheadMeasures(int sampleOffset, double& measures) const
+{
+   const double offsetMs = sampleOffset * gInvSampleRateMs;
+   if (!mLocalMode)
+   {
+      //The transport accounts for queued loop jumps.
+      measures = TheTransport->GetMeasureTime(gTime + offsetMs) - mMeasureStart;
+      return true;
+   }
+
+   if (mLocalStopped)
+      return false;
+
+   measures = mTime + offsetMs / TheTransport->MsPerBar();
+   const double loopLength = mCanvas->mLoopEnd - mCanvas->mLoopStart;
+   if (mOnEndMeasure == enumOEMLoop && loopLength > 0 && measures >= mCanvas->mLoopEnd)
+      measures -= loopLength;
+   return true;
+}
+
 void SongCanvas::Process(double time)
 {
    PROFILER(SongCanvas);
 
    std::lock_guard lock(mAudioStateMutex);
+
+   //Are we having fun with the Tempo (or time signature)? Update it here:
+   if (mLastMsPerBar != TheTransport->MsPerBar())
+   {
+      mLastMsPerBar = TheTransport->MsPerBar();
+      for (int i = 0; i < mAudioRacks.size(); ++i)
+      {
+         mAudioRacks[i]->OnTempoUpdated();
+      }
+   }
 
    if (!mEnabled)
       return;
@@ -2286,16 +2325,6 @@ void SongCanvas::Process(double time)
       RemoveFromVector(d, mMixers);
       delete d;
       mMixerDisposalQueue.pop_back();
-   }
-
-   //Are we having fun with the Tempo? Update it here:
-   if (mLastTempo != TheTransport->GetTempo())
-   {
-      mLastTempo = TheTransport->GetTempo();
-      for (int i = 0; i < mAudioRacks.size(); ++i)
-      {
-         mAudioRacks[i]->OnTempoUpdated();
-      }
    }
 
    //Process the audio making racks

@@ -229,3 +229,4 @@ void SongCanvasNote::LoadState(FileStreamIn& in)
    SetupBase(mSongCanvas->GetRackPartWithID(mRackParentID));
 }
 float SongCanvasNote::DragQuantizationOverride(float input, int context) { return mRackPart->GetNotePosQuantizationOverride(this, input, context); }
+float SongCanvasNote::ConstrainResize(float input, bool isStartEdge) { return mRackPart->ConstrainNoteResize(this, input, isStartEdge); }
