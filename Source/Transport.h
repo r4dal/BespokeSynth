@@ -154,6 +154,12 @@ public:
       mQueuedMeasure = -1;
    }
    void SetQueuedMeasure(double time, double measure);
+   //Drops a pending jump, for instance after seeking. The jumps of an active loop are kept.
+   void CancelQueuedMeasure()
+   {
+      if (mLoopEndMeasure == -1)
+         mQueuedMeasure = -1;
+   }
    bool IsPastQueuedMeasureJump(double time) const;
    double GetMeasureFraction(NoteInterval interval);
    int GetStepsPerMeasure(ITimeListener* listener);

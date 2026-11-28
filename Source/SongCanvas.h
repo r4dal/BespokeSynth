@@ -75,6 +75,7 @@ public:
    //Init
    void CreateUIControls() override;
    void Init() override;
+   void Exit() override;
 
    void SetEnabled(bool enabled) override { mEnabled = enabled; }
    bool IsEnabled() const override { return mEnabled; }
@@ -126,6 +127,7 @@ public:
    bool IsLayerActive(int layerId) const { return layerId >= 0 && layerId < static_cast<int>(seqLayers.size()) && seqLayers[layerId].enabled; }
    bool IsCanvasElementActive(SongCanvasNote* element) const;
    void CanvasElementClicked(CanvasElement* element) override;
+   bool CanvasElementRightClicked(CanvasElement* element, float x, float y) override;
    float GetCanvasLengthInMeasures() const { return mCanvas->GetLength(); }
    void MarkCanvasDirty() { mPartCanvasDirty = true; }
    int GetLoadingRev() const { return mLoadingRev; }
@@ -260,16 +262,6 @@ public:
    };
    EnumSamplerAudioPreviewMode mSamplerAudioPreviewMode = EnumSamplerAudioPreviewMode::TwoSecondsOrLess;
 
-   enum class EnumSamplerAudioResizeText
-   {
-      Scale = 0,
-      Pitch = 1,
-      Percent = 2,
-      Time = 3,
-      All = 4,
-   };
-   EnumSamplerAudioResizeText mSamplerAudioResizeText = EnumSamplerAudioResizeText::Scale;
-
 private:
    struct SongCanvasLayer
    {
@@ -330,7 +322,8 @@ private:
    static const int mDefaultMeasureSpawnAmount = 12;
 
    static const int mOffsetFromTopSpacing = 54; //old val 38, 44, 50
-   static const int LayersListWidthSize = 150;
+   static const int LayersListWidthSize = 162;
+   static const int LayerMarginWidth = 12; //Free space left of the layer controls, so a layer can always be grabbed.
    static const int AdvancedConfigHSize = 100;
    static const int FlowGridRowHeightSize = 32;
 
@@ -417,6 +410,19 @@ private:
    DropdownList* mRackAddNewDropdown{ nullptr };
    DropdownList* mRackElementRightClickDropdown{ nullptr };
    DropdownList* mLayerDropdownOptions{ nullptr };
+   DropdownList* mClipPitchDropdown{ nullptr };
+
+   //Reordering layers by dragging their grip.
+   int GetLayerAt(float y) const; //Closest layer to a height within the module.
+   int GetGrabbableLayerAt(float x, float y) const; //The layer that pressing here would drag, or -1.
+   void DrawLayerDragging();
+   int mDraggedLayer{ -1 };
+   int mLayerDropIndex{ -1 };
+   int mHoveredLayer{ -1 };
+   float mLayerDragY{ 0 };
+   static constexpr float kLayerControlHeight = 15; //Used to centre the controls of a layer.
+   int mClipPitchSelection{ 48 };
+   SongCanvasNote* mClipPitchTarget{ nullptr };
 
 
    enum class RackElementRightClickBaseOptions
@@ -442,8 +448,6 @@ private:
    enum LayerDropDownOptions
    {
       enumLDPNothing,
-      enumLDPMoveUp,
-      enumLDPMoveDown,
       enumLDPAddNewLayerBelow,
       enumLDPDelete,
    };

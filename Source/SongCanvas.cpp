@@ -85,8 +85,24 @@ SongCanvas::~SongCanvas()
 {
    mCanvas->SetListener(nullptr);
    TheTransport->RemoveAudioPoller(this);
+}
 
-   //TODO, it needs to do some REAL cleanup
+//Called when the module is deleted. The object stays around, so just stop everything that would keep calling it.
+void SongCanvas::Exit()
+{
+   {
+      ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
+      std::lock_guard lock(mAudioStateMutex);
+      mActiveElements.clear();
+      TheTransport->RemoveListener(this);
+      for (auto* rack : GetAllRackElements())
+      {
+         TheTransport->RemoveListener(rack);
+         if (auto* sampler = dynamic_cast<SongCanvasRackSampler*>(rack))
+            sampler->ClearStreams();
+      }
+   }
+   IDrawableModule::Exit();
 }
 
 void SongCanvas::CreateUIControls()
@@ -114,6 +130,7 @@ void SongCanvas::CreateUIControls()
    mCanvas->SetScrollZoomSpeed(5);
    mCanvas->SetElementPlacementHintSize(4);
    mCanvas->SetInvertDragSnapBehavior(true);
+   mCanvas->mMinimumSnappingInterval = 64;
    mCanvas->SetAllowElementPlacement(false);
    mCanvas->mViewEnd = mMeasureCount;
    mCanvas->mLoopEnd = mMeasureCount;
@@ -134,6 +151,7 @@ void SongCanvas::CreateUIControls()
    mMeasureSlider->SetNoHover(true);
    mMeasureSlider->SetCableTargetable(false); //TODO, this still isn't safe. These controls may still be targeted by self-created LFOs
    mMeasureSlider->SetTextAlpha(0);
+   mMeasureSlider->SetVerticalPrecisionDrag(false); //The playhead has to stay under the cursor.
 
    mRackGrid = new FlowGrid(8, GetRackGridStartYOffset(), mCanvas->GetWidth() - 16 + GetCanvasStartXOffset(), 32, mFlowGridRows, this, this);
    mRackGrid->CreateUIControls(); //Needs to be called, or the IDrawableModule throws a fit later.
@@ -171,6 +189,11 @@ void SongCanvas::CreateUIControls()
    mLayerDropdownOptions = new DropdownList(this, "", -100, -100, (int*)&mLayerDropDownOptions);
    mLayerDropdownOptions->SetCableTargetable(false);
 
+   mClipPitchDropdown = new DropdownList(this, "clip pitch", -100, -100, &mClipPitchSelection);
+   for (int semitones = 12; semitones >= -12; --semitones)
+      mClipPitchDropdown->AddLabel("pitch " + std::string(semitones > 0 ? "+" : "") + ofToString(semitones), 48 + semitones);
+   mClipPitchDropdown->SetCableTargetable(false);
+
    int headerYOffset = 8;
    int mHeaderOffset = 4;
    mPlayPauseButton = new ClickButton{ this, "play/pause", mHeaderOffset, headerYOffset, ButtonDisplayStyle::kPlay };
@@ -179,6 +202,7 @@ void SongCanvas::CreateUIControls()
    mHeaderOffset += mResetButton->GetRect(true).width + 2;
    mTransportSlider = new FloatSlider(this, "transport", mHeaderOffset, headerYOffset, 54, 15, &mTime, 0, 12);
    mTransportSlider->SetShowName(false);
+   mTransportSlider->SetVerticalPrecisionDrag(false);
    mHeaderOffset += mTransportSlider->GetRect(true).width;
 
    mHeaderOffset += 16;
@@ -523,6 +547,7 @@ void SongCanvas::DrawModule()
    //In local mode the time is relative to the start of the canvas.
    const float timeAtCanvasStart = mLocalMode ? 0 : mMeasureStart;
    mMeasureSlider->SetExtents(timeAtCanvasStart + mCanvas->mViewStart, timeAtCanvasStart + mCanvas->mViewEnd);
+   mTransportSlider->SetExtents(timeAtCanvasStart, timeAtCanvasStart + mMeasureCount);
    //DrawTextNormal("measure", 4, 8);
    mTransportSlider->Draw();
    mResetButton->Draw();
@@ -556,16 +581,35 @@ void SongCanvas::DrawModule()
 
    if (mShowRealTime)
    {
-      float sDTime = round(mMeasureStart * (TheTransport->MsPerBar() / 1000) * 10) / 10;
-      float eDTime = round(mMeasureCount * (TheTransport->MsPerBar() / 1000) * 10) / 10;
-      float cDTime = round(mTime * (TheTransport->MsPerBar() / 1000) * 10) / 10;
+      //Work in whole tenths of a second: formatting rounded floats printed values like 9.39999.
+      const double tenthsPerMeasure = TheTransport->MsPerBar() / 100;
+      const long long startTenths = std::llround(mMeasureStart * tenthsPerMeasure);
+      long long endTenths = std::llround(mMeasureCount * tenthsPerMeasure);
+      const long long currentTenths = std::llround(mTime * tenthsPerMeasure);
+
+      auto formatTime = [](long long tenths, bool alwaysShowTenths)
+      {
+         std::string text;
+         if (tenths < 0)
+         {
+            text = "-";
+            tenths = -tenths;
+         }
+         if (tenths >= 600)
+            text += ofToString(tenths / 600) + ":";
+         text += ofToString(tenths % 600 / 10);
+         if (alwaysShowTenths || tenths % 10 != 0)
+            text += "." + ofToString(tenths % 10);
+         return text;
+      };
+
       std::string timeField;
 
       std::string std2;
 
       if (mStartEndMeasureMode && !mLocalMode)
       {
-         eDTime += sDTime;
+         endTenths += startTenths;
          std2 = "-";
       }
       else
@@ -573,27 +617,11 @@ void SongCanvas::DrawModule()
          std2 = "";
       }
 
-      std::string str1;
-      if (fmod(cDTime, 1) == 0)
-         str1 = ".0";
-      int mins1 = floor(sDTime / 60);
-      int mins2 = floor(eDTime / 60);
-      int mins3 = floor(cDTime / 60);
-      std::string strM1;
-      std::string strM2;
-      std::string strM3;
-      if (mins1 > 0)
-         strM1 = ofToString(mins1) + ":";
-      if (mins2 > 0)
-         strM2 = ofToString(mins2) + ":";
-      if (mins3 > 0)
-         strM3 = ofToString(mins3) + ":";
-
       std::string strStartMeasure;
       if (!mLocalMode)
-         strStartMeasure = "(" + strM1 + ofToString(fmod(sDTime, 60)) + ")" + std2;
-      std::string strMeasureCount = "(" + strM2 + ofToString(fmod(eDTime, 60)) + ")";
-      std::string strCurrentTime = " [" + strM3 + ofToString(fmod(cDTime, 60)) + str1 + "]";
+         strStartMeasure = "(" + formatTime(startTenths, false) + ")" + std2;
+      std::string strMeasureCount = "(" + formatTime(endTenths, false) + ")";
+      std::string strCurrentTime = " [" + formatTime(currentTenths, true) + "]";
 
       timeField = strStartMeasure + strMeasureCount + strCurrentTime;
       if (mWidth >= GetHeaderSingleRowMinSpace())
@@ -697,6 +725,7 @@ void SongCanvas::DrawModule()
       mLayerEnableCheckbox[i]->Draw();
       mLayerSettingsButton[i]->Draw();
    }
+   DrawLayerDragging();
    //Draw the rack
    if (mFlashRackStartTime > 0)
    {
@@ -923,10 +952,10 @@ void SongCanvas::Resize(float w, float h)
    for (int i = 0; i < seqLayers.size(); ++i)
    {
       float layerPosSpacing = mCanvas->GetHeight() / static_cast<float>(seqLayers.size());
-      float midCentering = layerPosSpacing / 4;
-      mLayerNameTextbox[i]->SetPosition(28, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
+      float midCentering = (layerPosSpacing - kLayerControlHeight) / 2;
+      mLayerNameTextbox[i]->SetPosition(28 + LayerMarginWidth, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
       mLayerEnableCheckbox[i]->SetPosition(mStartCanvasXOffset - 13, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
-      mLayerSettingsButton[i]->SetPosition(4, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
+      mLayerSettingsButton[i]->SetPosition(4 + LayerMarginWidth, GetCanvasYOffset() + midCentering + i * layerPosSpacing);
    }
 
 
@@ -956,9 +985,9 @@ void SongCanvas::AddNewLayer(int index, SongCanvasLayer layer)
    mCanvas->SetNumVisibleRows(layerCount);
 
    float layerPosSpacing = mCanvas->GetHeight() / static_cast<float>(layerCount);
-   float midCentering = layerPosSpacing / 4;
+   float midCentering = (layerPosSpacing - kLayerControlHeight) / 2;
 
-   mLayerNameTextbox[lIndex] = new TextEntry(this, ("layer" + std::to_string(lIndex)).c_str(), 28, GetCanvasYOffset() + midCentering + lIndex * layerPosSpacing, 12, &seqLayers[lIndex].layerName);
+   mLayerNameTextbox[lIndex] = new TextEntry(this, ("layer" + std::to_string(lIndex)).c_str(), 28 + LayerMarginWidth, GetCanvasYOffset() + midCentering + lIndex * layerPosSpacing, 12, &seqLayers[lIndex].layerName);
    mLayerNameTextbox[lIndex]->SetCableTargetable(false);
    mLayerEnableCheckbox[lIndex] = new Checkbox(this, ("checkbox" + std::to_string(lIndex)).c_str(), mStartCanvasXOffset - 8, GetCanvasYOffset() + midCentering + lIndex * layerPosSpacing, &seqLayers[lIndex].enabled);
    mLayerEnableCheckbox[lIndex]->SetDisplayText(false);
@@ -969,6 +998,7 @@ void SongCanvas::AddNewLayer(int index, SongCanvasLayer layer)
 }
 void SongCanvas::DeleteLayer(int index)
 {
+   ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
    std::lock_guard lock(mAudioStateMutex);
    int lIdx = seqLayers.size() - 1;
    MoveLayerTo(index, lIdx);
@@ -1012,8 +1042,8 @@ void SongCanvas::MoveLayerTo(int oldIndex, int newIndex)
          auto oA = seqLayers[idx - 1];
          auto cA = seqLayers[idx];
 
-         seqLayers[idx - 1].layerName = cA.layerName;
-         seqLayers[idx].layerName = oA.layerName;
+         seqLayers[idx - 1] = cA;
+         seqLayers[idx] = oA;
          idx--;
       }
       else
@@ -1159,6 +1189,10 @@ void SongCanvas::FloatSliderUpdated(FloatSlider* slider, float oldVal, double ti
    {
       if (slider == mMeasureSlider || slider == mTransportSlider)
       {
+         std::lock_guard lock(mAudioStateMutex);
+         //A loop jump may already be queued, which would pull the playhead back.
+         TheTransport->CancelQueuedMeasure();
+         mLoopQueued = false;
          TheTransport->SetMeasureTime(mTime);
       }
    }
@@ -1177,6 +1211,15 @@ void SongCanvas::FloatSliderUpdated(FloatSlider* slider, float oldVal, double ti
 
 void SongCanvas::DropdownUpdated(DropdownList* list, int oldVal, double time)
 {
+   if (list == mClipPitchDropdown)
+   {
+      auto* clip = dynamic_cast<SongCanvasNoteSampler*>(mClipPitchTarget);
+      if (clip == nullptr)
+         return;
+      if (auto* sampler = dynamic_cast<SongCanvasRackSampler*>(clip->GetRackElement()))
+         sampler->SetClipPitch(clip, mClipPitchSelection);
+      return;
+   }
    if (list == mRackAddNewDropdown)
    {
       std::string newPartName = "Part " + std::to_string(mPartNameCount);
@@ -1208,17 +1251,10 @@ void SongCanvas::DropdownUpdated(DropdownList* list, int oldVal, double time)
    if (list == mLayerDropdownOptions)
    {
       int idx = mLayerDropdownOptionButtonIndex;
-      if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPMoveUp)
-      {
-         MoveLayerTo(idx, idx - 1);
-      }
-      else if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPMoveDown)
-      {
-         MoveLayerTo(idx, idx + 1);
-      }
-      else if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPDelete)
+      if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPDelete)
       {
          DeleteLayer(idx);
+         FeatureResize(0, 0); //The remaining layers are taller now: move their controls.
       }
       else if (mLayerDropDownOptions == LayerDropDownOptions::enumLDPAddNewLayerBelow)
       {
@@ -1314,11 +1350,6 @@ void SongCanvas::ButtonClicked(ClickButton* button, double time)
       {
          mLayerDropdownOptionButtonIndex = i;
          mLayerDropdownOptions->Clear();
-         if (i > 0)
-            mLayerDropdownOptions->AddLabel("Move up", LayerDropDownOptions::enumLDPMoveUp);
-         if (i + 1 < seqLayers.size())
-            mLayerDropdownOptions->AddLabel("Move down", LayerDropDownOptions::enumLDPMoveDown);
-
          if (seqLayers.size() + 1 < MaxLayers)
             mLayerDropdownOptions->AddLabel("Add new layer", LayerDropDownOptions::enumLDPAddNewLayerBelow);
 
@@ -1352,6 +1383,16 @@ void SongCanvas::CheckboxUpdated(Checkbox* checkbox, double time)
 void SongCanvas::OnClicked(float x, float y, bool right)
 {
    IDrawableModule::OnClicked(x, y, right);
+
+   const int grabbedLayer = right ? -1 : GetGrabbableLayerAt(x, y);
+   if (grabbedLayer != -1)
+   {
+      mDraggedLayer = grabbedLayer;
+      mLayerDropIndex = mDraggedLayer;
+      mLayerDragY = y;
+      return;
+   }
+
    mRackGrid->OnClicked(x, y, right);
 
    //If there's mixers we may have to count on moving events over them.
@@ -1377,6 +1418,13 @@ bool SongCanvas::MouseMoved(float x, float y)
    mMeasureSliderHovered = mMeasureSlider->GetRect(true).contains(x, y);
 
    mRackGrid->MouseMoved(x, y);
+
+   mHoveredLayer = GetGrabbableLayerAt(x, y);
+   if (mDraggedLayer != -1)
+   {
+      mLayerDropIndex = GetLayerAt(y);
+      mLayerDragY = y;
+   }
    /* Uncomment this to easily check mixer compression
     * Press Shift and move your mouse around, it's handy!*/
    if (x >= 0 && x < mWidth && y >= 0 && y < mHeight)
@@ -1408,6 +1456,103 @@ void SongCanvas::MouseReleased()
 {
    IDrawableModule::MouseReleased();
    mRackGrid->MouseReleased();
+
+   if (mDraggedLayer != -1)
+   {
+      if (mLayerDropIndex != mDraggedLayer)
+         MoveLayerTo(mDraggedLayer, mLayerDropIndex);
+      mDraggedLayer = -1;
+      mLayerDropIndex = -1;
+   }
+}
+
+int SongCanvas::GetLayerAt(float y) const
+{
+   const int layerCount = static_cast<int>(seqLayers.size());
+   const float layerHeight = mCanvas->GetHeight() / layerCount;
+   const int layer = static_cast<int>(std::floor((y - mCanvas->GetPosition(true).y) / layerHeight));
+   return CLAMP(layer, 0, layerCount - 1);
+}
+
+int SongCanvas::GetGrabbableLayerAt(float x, float y) const
+{
+   const float top = mCanvas->GetPosition(true).y;
+   if (x < 0 || x >= GetCanvasStartXOffset() || y < top || y >= top + mCanvas->GetHeight())
+      return -1;
+
+   //The controls of a layer keep their own clicks.
+   for (int i = 0; i < static_cast<int>(seqLayers.size()); ++i)
+   {
+      if (mLayerNameTextbox[i]->GetRect(true).contains(x, y) ||
+          mLayerEnableCheckbox[i]->GetRect(true).contains(x, y) ||
+          mLayerSettingsButton[i]->GetRect(true).contains(x, y))
+         return -1;
+   }
+
+   return GetLayerAt(y);
+}
+
+void SongCanvas::DrawLayerDragging()
+{
+   ofPushStyle();
+
+   const float top = mCanvas->GetPosition(true).y;
+   const float layerHeight = mCanvas->GetHeight() / seqLayers.size();
+   const float rowWidth = GetCanvasStartXOffset() + mCanvas->GetWidth() - 2;
+   const ofColor highlight(255, 200, 0);
+
+   //Preview which layer pressing here would pick up.
+   if (mDraggedLayer == -1 && mHoveredLayer != -1 && mHoveredLayer < static_cast<int>(seqLayers.size()) && gHoveredModule == this)
+   {
+      const float hoverY = top + mHoveredLayer * layerHeight;
+      ofFill();
+      ofSetColor(highlight, 30);
+      ofRect(2, hoverY, rowWidth, layerHeight, 0);
+      ofNoFill();
+      ofSetLineWidth(1);
+      ofSetColor(highlight, 150);
+      ofRect(2, hoverY, rowWidth, layerHeight, 0);
+   }
+
+   ofFill();
+   if (mDraggedLayer != -1)
+   {
+      //Dim the layer being moved.
+      ofSetColor(0, 0, 0, 110);
+      ofRect(2, top + mDraggedLayer * layerHeight, rowWidth, layerHeight, 0);
+
+      //Highlight the position it will take, from the moment the grip is pressed.
+      const float targetY = top + mLayerDropIndex * layerHeight;
+      ofSetColor(highlight, 40);
+      ofRect(2, targetY, rowWidth, layerHeight, 0);
+      ofNoFill();
+      ofSetLineWidth(1);
+      ofSetColor(highlight, 180);
+      ofRect(2, targetY, rowWidth, layerHeight, 0);
+      ofFill();
+
+      //A solid line on the edge where it gets inserted.
+      if (mLayerDropIndex != mDraggedLayer)
+      {
+         const float edgeY = mLayerDropIndex > mDraggedLayer ? targetY + layerHeight : targetY;
+         ofSetColor(highlight);
+         ofRect(2, edgeY - 1.5f, rowWidth, 3, 0);
+      }
+
+      //A label following the cursor: which layer is held, and which position it would get.
+      const std::string label = seqLayers[mDraggedLayer].layerName + "  >  " + ofToString(mLayerDropIndex + 1);
+      const float labelWidth = GetStringWidth(label, 11) + 12;
+      const float labelY = ofClamp(mLayerDragY - 9, top, top + mCanvas->GetHeight() - 18);
+      const float labelX = 28 + LayerMarginWidth;
+      ofSetColor(20, 20, 20, 235);
+      ofRect(labelX, labelY, labelWidth, 18, 3);
+      ofNoFill();
+      ofSetColor(highlight);
+      ofRect(labelX, labelY, labelWidth, 18, 3);
+      DrawTextNormal(label, labelX + 6, labelY + 13, 11);
+   }
+
+   ofPopStyle();
 }
 
 void SongCanvas::SetupCanvasElement(SongCanvasNote* element) const
@@ -1426,8 +1571,12 @@ void SongCanvas::CanvasElementAdditionSuppressed(float posX, float posY)
 //Incoming event from a note bring removed from the base Canvas
 void SongCanvas::ElementRemoved(CanvasElement* element)
 {
+   //Exiting a clip can change other modules' controls, which must not deadlock against the audio thread.
+   ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
    std::lock_guard lock(mAudioStateMutex);
    SongCanvasNote* sElement = dynamic_cast<SongCanvasNote*>(element);
+   if (mClipPitchTarget == sElement)
+      mClipPitchTarget = nullptr;
    mAudioNotes.erase(std::remove(mAudioNotes.begin(), mAudioNotes.end(), sElement), mAudioNotes.end());
    for (auto& chunk : mCanvasChunkList)
       chunk.erase(std::remove(chunk.begin(), chunk.end(), sElement), chunk.end());
@@ -1456,6 +1605,21 @@ void SongCanvas::CanvasElementClicked(CanvasElement* element)
    }
    mLastClickedNoteTime = ofGetGlobalTimeSeconds();
    mLastClickedNote = note;
+}
+
+bool SongCanvas::CanvasElementRightClicked(CanvasElement* element, float x, float y)
+{
+   auto* clip = dynamic_cast<SongCanvasNoteSampler*>(element);
+   if (clip == nullptr)
+      return false;
+
+   mClipPitchTarget = clip;
+   mClipPitchSelection = clip->mPitch;
+   auto p = mCanvas->GetPosition(true);
+   mClipPitchDropdown->SetPosition(p.x + x, p.y + y);
+   mClipPitchDropdown->OnClicked(1, 1, false);
+   mClipPitchDropdown->SetPosition(-2000, -2000);
+   return true;
 }
 
 //Gets all the canvas elements which have said rack as a parent.
@@ -1535,7 +1699,7 @@ void SongCanvas::OnTransportAdvanced(float amount)
 {
    if (mResetNextBuffer)
    {
-      TheTransport->SetQueuedMeasure(gTime, mCanvas->mLoopStart);
+      TheTransport->SetQueuedMeasure(gTime, mMeasureStart + mCanvas->mLoopStart);
       mResetNextBuffer = false;
    }
 
@@ -1544,6 +1708,8 @@ void SongCanvas::OnTransportAdvanced(float amount)
    double lookaheadBufferMs = gBufferSizeMs * 2;
    double lookAheadTime;
    double extendedLookaheadTime = TheTransport->GetMeasureTime(gTime + gBufferSizeMs * 5);
+   const double previousTime = mTime;
+   const bool followsTransport = mLocalMode && mLocalSynced && mOnEndMeasure == enumOEMLoop;
    if (!mLocalMode || (mLocalMode && mLocalSynced && mOnEndMeasure == enumOEMLoop))
    {
       mTime = TheTransport->GetMeasureTime(gTime);
@@ -1555,7 +1721,7 @@ void SongCanvas::OnTransportAdvanced(float amount)
       {
          mTime += amount;
       }
-      lookAheadTime = std::fmod(mTime - mCanvas->mLoopStart + amount * 2, mCanvas->mLoopEnd) + mCanvas->mLoopStart;
+      lookAheadTime = mTime + amount * 2; //Local loop mode wraps this below.
    }
 
    if (mLastTime > mTime || mTime == 0)
@@ -1575,23 +1741,25 @@ void SongCanvas::OnTransportAdvanced(float amount)
 
       bool tryQueueLoop = false;
       bool tryStop = false;
-      if (timelineLoopActive)
+      //The loop region only applies while the playhead is before its end. Placed after it, playback carries on.
+      const double loopEndTime = mMeasureStart + mCanvas->mLoopEnd;
+      if (timelineLoopActive && mTime < loopEndTime)
       {
-         if (extendedLookaheadTime > mCanvas->mLoopEnd)
+         if (extendedLookaheadTime > loopEndTime)
          {
             tryQueueLoop = true;
          }
       }
       else if (mOnEndMeasure == EnumOnEndMeasure::enumOEMLoop)
       {
-         if (extendedLookaheadTime > mCanvas->GetLength())
+         if (extendedLookaheadTime > mMeasureStart + mCanvas->GetLength())
          {
             tryQueueLoop = true;
          }
       }
       else if (mOnEndMeasure == EnumOnEndMeasure::enumOEMStop)
       {
-         if (extendedLookaheadTime > mCanvas->GetLength())
+         if (extendedLookaheadTime > mMeasureStart + mCanvas->GetLength())
          {
             tryStop = true;
             tryQueueLoop = true;
@@ -1599,29 +1767,59 @@ void SongCanvas::OnTransportAdvanced(float amount)
       }
       if (tryQueueLoop && !mLoopQueued)
       {
-         TheTransport->SetQueuedMeasure(gTime, mCanvas->mLoopStart);
+         TheTransport->SetQueuedMeasure(gTime, mMeasureStart + mCanvas->mLoopStart);
          mLoopQueued = true;
          if (tryStop && !TheSynth->IsAudioPaused())
             TheSynth->SetAudioPaused(true);
       }
-      if (lookAheadTime < mCanvas->GetLength())
-         lookAheadTime = mCanvas->mLoopStart + fmod(lookAheadTime - mCanvas->mLoopStart, mCanvas->mLoopEnd - mCanvas->mLoopStart);
-      mCanvasRelativeTime = (lookAheadTime - mMeasureStart) / mMeasureCount;
+      //The loop region is relative to the start of the canvas.
+      const double playheadMeasure = mTime - mMeasureStart;
+      double lookAheadMeasure = lookAheadTime - mMeasureStart;
+      const double loopLength = mCanvas->mLoopEnd - mCanvas->mLoopStart;
+      const bool looping = timelineLoopActive || mOnEndMeasure == EnumOnEndMeasure::enumOEMLoop;
+      //Only look ahead around the loop when the playhead is about to reach its end.
+      //Anywhere else, including outside the loop, clips follow where the playhead really is.
+      if (looping && loopLength > 0 && playheadMeasure < mCanvas->mLoopEnd && lookAheadMeasure >= mCanvas->mLoopEnd)
+         lookAheadMeasure = mCanvas->mLoopStart + fmod(lookAheadMeasure - mCanvas->mLoopStart, loopLength);
+      lookAheadTime = lookAheadMeasure + mMeasureStart;
+      mCanvasRelativeTime = lookAheadMeasure / mMeasureCount;
    }
    else //Local time Ops
    {
-      if (mOnEndMeasure == EnumOnEndMeasure::enumOEMLoop)
+      const double loopStart = mCanvas->mLoopStart;
+      const double loopEnd = mCanvas->mLoopEnd;
+      const double loopLength = loopEnd - loopStart;
+      const double canvasEnd = mCanvas->GetLength();
+
+      if (mOnEndMeasure == enumOEMLoop && loopLength > 0)
       {
-         lookAheadTime = mCanvas->mLoopStart + std::fmod(mTime - mCanvas->mLoopStart + amount * 2, mCanvas->mLoopEnd - mCanvas->mLoopStart);
-         mTime = mCanvas->mLoopStart + std::fmod(mTime - mCanvas->mLoopStart, mCanvas->mLoopEnd - mCanvas->mLoopStart);
-      }
-      else if (mOnEndMeasure == EnumOnEndMeasure::enumOEMStop)
-      {
-         if (mTime > mCanvas->mLoopEnd)
+         if (followsTransport)
          {
-            mTime = mCanvas->mLoopStart;
+            mTime = loopStart + std::fmod(mTime - loopStart, loopLength);
+         }
+         else if (previousTime < loopEnd && mTime >= loopEnd) //Playback reached the end of the loop.
+         {
+            mTime = loopStart + std::fmod(mTime - loopStart, loopLength);
+         }
+         else if (mTime >= canvasEnd) //Played to the end after being placed past the loop.
+         {
+            mTime = loopStart;
+         }
+         //Elsewhere, including after the loop, the playhead stays where it was put.
+
+         lookAheadTime = mTime + amount * 2;
+         if (mTime < loopEnd && lookAheadTime >= loopEnd)
+            lookAheadTime = loopStart + std::fmod(lookAheadTime - loopStart, loopLength);
+      }
+      else
+      {
+         if (mOnEndMeasure == enumOEMStop && !mLocalStopped &&
+             ((previousTime <= loopEnd && mTime > loopEnd) || mTime > canvasEnd))
+         {
+            mTime = loopStart;
             mLocalStopped = true;
          }
+         lookAheadTime = mTime + amount * 2;
       }
       mCanvasRelativeTime = lookAheadTime / mMeasureCount;
    }
@@ -1662,24 +1860,24 @@ void SongCanvas::OnTransportAdvanced(float amount)
                }
             }
          }
+      }
 
-         //Now cull the unused ones.
-         for (int i = 0; i < mActiveElements.size(); ++i)
+      //Now cull the unused ones.
+      for (int i = 0; i < mActiveElements.size(); ++i)
+      {
+         if (mActiveElements[i]->GetStart() > mCanvasRelativeTime || mActiveElements[i]->GetEnd() < mCanvasRelativeTime)
          {
-            if (mActiveElements[i]->GetStart() > mCanvasRelativeTime || mActiveElements[i]->GetEnd() < mCanvasRelativeTime)
+            bool overlapSustain = mActiveElements[i]->GetRackElement()->NoteOverlapSustain();
+            bool canExit = true;
+            if (overlapSustain)
+               canExit = !CheckNoteOverlap(mActiveElements[i], mCanvasRelativeTime); //If overlapping, we still dispose, but we skip the exit call.
+            if (canExit)
             {
-               bool overlapSustain = mActiveElements[i]->GetRackElement()->NoteOverlapSustain();
-               bool canExit = true;
-               if (overlapSustain)
-                  canExit = !CheckNoteOverlap(mActiveElements[i], mCanvasRelativeTime); //If overlapping, we still dispose, but we skip the exit call.
-               if (canExit)
-               {
-                  double evTime = GetEventTime(lookAheadTime, mCanvasRelativeTime, mActiveElements[i]->GetEnd());
-                  mActiveElements[i]->GetRackElement()->OnExit(mActiveElements[i], evTime);
-               }
-               mActiveElements.erase(mActiveElements.begin() + i);
-               i--;
+               double evTime = GetEventTime(lookAheadTime, mCanvasRelativeTime, mActiveElements[i]->GetEnd());
+               mActiveElements[i]->GetRackElement()->OnExit(mActiveElements[i], evTime);
             }
+            mActiveElements.erase(mActiveElements.begin() + i);
+            i--;
          }
       }
    }
@@ -1709,43 +1907,16 @@ double SongCanvas::GetEventTime(double lookAheadTime, double lookAheadPos, doubl
 
 bool SongCanvas::CheckNoteOverlap(SongCanvasNote* note, double relativeCanvasTime) const
 {
-   //Returns true if it finds a note that either overlaps with ours or is of the same rack.
-   //Otherwise false.
-
-   //First let's identify the rack in question.
+   //True if another playing clip of the same rack is under the playhead, such as an adjacent or overlapping one.
    auto rack = note->GetRackElement();
 
-   //Now let's see if there's anything in that spot that overlaps with us / bridges to us.
-   auto notes = GetNotesAtTime(relativeCanvasTime);
-
-   if (notes.empty())
-      return false;
-   //Let's prep our times
-   float noteStartTime = note->GetStart();
-   float noteEndTime = note->GetEnd();
-
-   //Anything that shares our rack?
-   for (const auto& n : notes)
+   for (const auto& n : GetNotesAtTime(relativeCanvasTime))
    {
-      //Not us
-      if (n == note)
+      if (n == note || n->GetRackElement() != rack || !IsLayerActive(n->mRow))
          continue;
 
-      if (n->GetRackElement() == rack)
-      {
-         //Let's check the first condition, direct overlap
-         float otherStartTime = n->GetStart();
-         float otherEndTime = n->GetEnd();
-
-         if (noteStartTime >= otherStartTime && noteStartTime <= otherEndTime)
-            return true; //Left hand overlap
-         if (noteEndTime >= otherStartTime && noteEndTime <= otherEndTime)
-            return true; //right hand overlap
-
-         //No overlap? Let's check if its within our relativeCanvasTime
-         if (relativeCanvasTime >= otherStartTime && relativeCanvasTime <= otherEndTime)
-            return true;
-      }
+      if (relativeCanvasTime >= n->GetStart() && relativeCanvasTime <= n->GetEnd())
+         return true;
    }
 
    return false;
@@ -1805,14 +1976,6 @@ void SongCanvas::LoadLayout(const ofxJSONElement& moduleInfo)
    samplerPreviewAudio["always"] = 2;
    mModuleSaveData.LoadEnum<EnumSamplerAudioPreviewMode>("sampler_preview_audio_on_click", moduleInfo, 0, nullptr, &samplerPreviewAudio);
 
-   EnumMap samplerResizePreviewMap;
-   samplerResizePreviewMap["scale"] = 0;
-   samplerResizePreviewMap["pitch"] = 1;
-   samplerResizePreviewMap["percent"] = 2;
-   samplerResizePreviewMap["time"] = 3;
-   samplerResizePreviewMap["all"] = 4;
-   mModuleSaveData.LoadEnum<EnumSamplerAudioResizeText>("sampler_resize_text", moduleInfo, 0, nullptr, &samplerResizePreviewMap);
-
    mModuleSaveData.LoadBool("reset_button_also_stops", moduleInfo, false);
    EnumMap mapCols;
    mapCols["red"] = 0;
@@ -1847,8 +2010,6 @@ void SongCanvas::SetUpFromSaveData()
 
    mSamplerAudioPreviewMode = mModuleSaveData.GetEnum<EnumSamplerAudioPreviewMode>("sampler_preview_audio_on_click");
 
-   mSamplerAudioResizeText = mModuleSaveData.GetEnum<EnumSamplerAudioResizeText>("sampler_resize_text");
-
    for (auto rack : mRackGrid->GetAllElements())
    {
       dynamic_cast<SongCanvasRackElement*>(rack)->SongCanvasOptionsUpdated();
@@ -1871,11 +2032,16 @@ void SongCanvas::SaveState(FileStreamOut& out)
       out << seqLayers[i].layerName;
    }
 
-   int mixerCount = mMixers.size();
-   out << mixerCount;
-   for (int i = 0; i < mixerCount; ++i)
+   //Removed mixers can linger until the audio thread disposes of them. They no longer have cables to save.
+   std::vector<SongCanvasMixer*> mixers;
+   for (auto* mixer : mMixers)
    {
-      auto mixer = mMixers[i];
+      if (!mixer->mIsDeleted)
+         mixers.push_back(mixer);
+   }
+   out << static_cast<int>(mixers.size());
+   for (auto* mixer : mixers)
+   {
       out << mixer->mMixerIndex;
       mixer->Save(out);
    }
@@ -2016,8 +2182,22 @@ void SongCanvas::LoadState(FileStreamIn& in, int rev)
       mCanvas->LoadState(in);
    }
 
+   //Clips whose rack element is missing can't be used.
+   const auto loadedElements = mCanvas->GetElements(); //A copy, as we remove from the original.
+   for (auto* element : loadedElements)
+   {
+      if (dynamic_cast<SongCanvasNote*>(element)->GetRackElement() == nullptr)
+         mCanvas->RemoveElement(element);
+   }
+
+   //Repair clips that earlier builds allowed to leave the layers or to get a negative length.
+   const float minClipColumns = mCanvas->GetNumCols() / mCanvas->GetLength() / 64;
    for (auto* element : mCanvas->GetElements())
+   {
       element->mRow = CLAMP(element->mRow, 0, static_cast<int>(seqLayers.size()) - 1);
+      if (element->mLength <= 0)
+         element->mLength = minClipColumns;
+   }
 
    CanvasUpdated(mCanvas);
    //More misc stuff.
@@ -2199,7 +2379,7 @@ void SongCanvas::DeleteRackElement(SongCanvasRackElement* element)
    if (auto* audioElement = dynamic_cast<SongCanvasAudioRackElement*>(element))
    {
       if (auto* sampler = dynamic_cast<SongCanvasRackSampler*>(audioElement))
-         sampler->KillAudio();
+         sampler->ReleaseSample();
       RemoveFromVector(audioElement, mAudioRacks);
       mScheduleMixerSort = true; //Its mixer may be unused now.
    }
@@ -2318,7 +2498,7 @@ bool SongCanvas::GetPlayheadMeasures(int sampleOffset, double& measures) const
 
    measures = mTime + offsetMs / TheTransport->MsPerBar();
    const double loopLength = mCanvas->mLoopEnd - mCanvas->mLoopStart;
-   if (mOnEndMeasure == enumOEMLoop && loopLength > 0 && measures >= mCanvas->mLoopEnd)
+   if (mOnEndMeasure == enumOEMLoop && loopLength > 0 && mTime < mCanvas->mLoopEnd && measures >= mCanvas->mLoopEnd)
       measures -= loopLength;
    return true;
 }
@@ -2329,9 +2509,6 @@ void SongCanvas::Process(double time)
 
    std::lock_guard lock(mAudioStateMutex);
 
-   if (!mEnabled)
-      return;
-
    //Check if there's mixers in need of dumping.
    while (!mMixerDisposalQueue.empty())
    {
@@ -2340,6 +2517,9 @@ void SongCanvas::Process(double time)
       delete d;
       mMixerDisposalQueue.pop_back();
    }
+
+   if (!mEnabled)
+      return;
 
    //Process the audio making racks
    for (int i = 0; i < mAudioRacks.size(); ++i)
@@ -2512,10 +2692,16 @@ void SongCanvas::SampleDropped(int x, int y, Sample* sample)
 
 void SongCanvas::FilesDropped(std::vector<std::string> files, int x, int y)
 {
+   if (files.empty())
+      return;
+   Sample* sample = SongCanvasRackSampler::ReadSampleFile(files[0]);
+   if (sample == nullptr) //Not audio: don't leave an empty sampler behind.
+      return;
+
    std::string newPartName = "Part " + std::to_string(mPartNameCount);
    SongCanvasRackSampler* newSampler = new SongCanvasRackSampler(newPartName, this);
    AddNewRackPart(newSampler);
-   newSampler->FilesDropped(files, x, y);
+   newSampler->SetSample(sample);
    IncrementInternalRackId();
    mPartNameCount++;
 }

@@ -47,6 +47,8 @@ public:
    virtual void CanvasUpdated(Canvas* canvas) = 0;
    virtual void ElementRemoved(CanvasElement* element) {}
    virtual void CanvasElementClicked(CanvasElement* element) {}
+   //x and y are relative to the canvas. Return true if handled, which stops the click there.
+   virtual bool CanvasElementRightClicked(CanvasElement* element, float x, float y) { return false; }
    virtual void CanvasElementAdditionSuppressed(float posX, float posY){};
 
    //Called just before the placement of an element. Used as argument for element factory setup.
@@ -184,7 +186,8 @@ public:
    float mLoopStart{ 0 };
    float mLoopEnd;
 
-   float mMinimumSnappingInterval{ 64 };
+   //Snapping steps per measure applied while dragging without modifiers. 0 drags freely, like the original.
+   float mMinimumSnappingInterval{ 0 };
 
 private:
    void OnClicked(float x, float y, bool right) override;

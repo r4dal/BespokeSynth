@@ -12,24 +12,15 @@ using namespace juce;
 SongCanvasRackSampler::SongCanvasRackSampler(const std::string& partName, SongCanvas* songCanvas)
 : SongCanvasAudioRackElement(partName, GetFlowGridElementType(), songCanvas)
 , mWriteBuffer(gBufferSize)
-, mPolyMgr(this)
 , mSampleButton(this)
 {
    SetColor(ofColor::green);
    mVoiceParams.mVol = mMemVolume;
    mVoiceParams.mAdsr.Set(10, 0, 1, 10);
    mMemADSR = mVoiceParams.mAdsr;
-   mVoiceParams.mSample = mSample;
-   mVoiceParams.mSamplePitch = 48;
 
    mSampleDisplayNameWidth = mSampleDisplayNameWidthDefault;
    mDrawAudioBufferSettings.maxChannels = 1;
-
-   mPolyMgr.Init([](IDrawableModule* owner)
-                 {
-                    return std::unique_ptr<IMidiVoice>(std::make_unique<SampleVoice>(owner));
-                 },
-                 &mVoiceParams);
 }
 SongCanvasRackSampler::~SongCanvasRackSampler()
 {
@@ -41,10 +32,10 @@ void SongCanvasRackSampler::KillAudio()
    std::unique_lock<std::recursive_mutex> lock;
    if (mSongCanvas)
       lock = std::unique_lock<std::recursive_mutex>(mSongCanvas->GetAudioStateMutex());
-   ClearStreams();
-   if (mSample)
+   for (auto& stream : mStreams)
    {
-      mPolyMgr.KillAll();
+      if (stream.mPreview)
+         stream.mReleasing = true;
    }
 }
 void SongCanvasRackSampler::CreateUIControls()
@@ -86,12 +77,23 @@ void SongCanvasRackSampler::ApplyClipLength(SongCanvasNoteSampler* element)
       element->SetEnd(element->GetStart() + element->mDuration / secondsPerCanvas);
 }
 
+void SongCanvasRackSampler::SetClipPitch(SongCanvasNoteSampler* element, int pitch)
+{
+   std::lock_guard<std::recursive_mutex> lock(mSongCanvas->GetAudioStateMutex());
+   const double oldRate = element->GetPlaybackRate();
+   element->mPitch = pitch;
+   if (element->mDuration >= 0)
+      element->mDuration *= oldRate / element->GetPlaybackRate();
+   ApplyClipLength(element);
+   mSongCanvas->MarkCanvasDirty();
+}
+
 float SongCanvasRackSampler::ConstrainNoteResize(SongCanvasNote* element, float input, bool isStartEdge)
 {
    auto* clip = dynamic_cast<SongCanvasNoteSampler*>(element);
    const double secondsPerCanvas = mSongCanvas->GetCanvasLengthInMeasures() * TheTransport->MsPerBar() / 1000;
    if (!clip || !mSample || mSample->LengthInSamples() <= 0 || secondsPerCanvas <= 0)
-      return input;
+      return SongCanvasRackElement::ConstrainNoteResize(element, input, isStartEdge);
 
    const double kMinClipSeconds = .01;
    const double rate = clip->GetPlaybackRate();
@@ -129,11 +131,26 @@ void SongCanvasRackSampler::LoadFileSample()
    {
       auto file = chooser.getResult();
 
-      Sample* sample = new Sample();
-      if (file.existsAsFile())
-         sample->Read(file.getFullPathName().toStdString().c_str());
-      SetSample(sample);
+      if (auto* sample = ReadSampleFile(file.getFullPathName().toStdString()))
+         SetSample(sample);
    }
+}
+
+Sample* SongCanvasRackSampler::ReadSampleFile(const std::string& path)
+{
+   auto sample = std::make_unique<Sample>();
+   if (!sample->Read(path.c_str()) || sample->LengthInSamples() <= 0)
+      return nullptr;
+   return sample.release();
+}
+
+void SongCanvasRackSampler::ReleaseSample()
+{
+   std::lock_guard<std::recursive_mutex> lock(mSongCanvas->GetAudioStateMutex());
+   ClearStreams();
+   delete mSample;
+   mSample = nullptr;
+   mSampleButton.mSample = nullptr;
 }
 
 
@@ -158,21 +175,17 @@ bool SongCanvasRackSampler::MouseMoved(float x, float y)
 }
 void SongCanvasRackSampler::SetSample(Sample* sample)
 {
+   if (sample == nullptr)
+      return;
+
    std::unique_lock<std::recursive_mutex> lock;
    if (mSongCanvas)
       lock = std::unique_lock<std::recursive_mutex>(mSongCanvas->GetAudioStateMutex());
 
    ClearStreams();
    if (sample != mSample && mSample)
-   {
-      mPolyMgr.KillAll();
       delete mSample;
-   }
    mSample = sample;
-   mVoiceParams.mSample = mSample;
-   //Compensates for files whose sample rate differs from the engine's, when previewing.
-   if (mSample && mSample->GetSampleRateRatio() > 0)
-      mVoiceParams.mSamplePitch = 48 - 12 * std::log2(mSample->GetSampleRateRatio());
 
    sample->SetPlayPosition(0);
    mSampleDisplayNameWidth = mSampleDisplayNameWidthDefault;
@@ -244,14 +257,32 @@ void SongCanvasRackSampler::SetSample(Sample* sample)
    }
 }
 
-int SongCanvasRackSampler::PlaySample(int notePitch)
+void SongCanvasRackSampler::PlaySample(int notePitch)
 {
    std::unique_lock<std::recursive_mutex> lock;
    if (mSongCanvas)
       lock = std::unique_lock<std::recursive_mutex>(mSongCanvas->GetAudioStateMutex());
-   NoteMessage note(NextBufferTime(mSongCanvas), notePitch, 127);
-   return mPolyMgr.Start(note.time, note.pitch, note.velocity / 127.0f, note.voiceIdx, note.modulation);
+   if (!mSample)
+      return;
+
+   ClipStream* stream = AllocateStream();
+   stream->mNote = nullptr;
+   stream->mActive = true;
+   stream->mPreview = true;
+   stream->mReleasing = false;
+   stream->mEnvelopeRelease = false;
+   stream->mPos = 0;
+   stream->mStep = std::exp2((notePitch - 48) / 12.0) * mSample->GetOriginalSampleRate() * gInvSampleRateMs / 1000;
+   stream->mOffset = 0;
+   stream->mGain = 1;
+   stream->mUseEnvelope = mADSREnabled;
+   if (stream->mUseEnvelope)
+   {
+      stream->mEnvelope.Clear();
+      stream->mEnvelope.Start(gTime, 1, mVoiceParams.mAdsr);
+   }
 }
+
 void SongCanvasRackSampler::Process(double time)
 {
    //PROFILE stuff is in the Song Canvas
@@ -281,25 +312,15 @@ void SongCanvasRackSampler::Process(double time)
    for (const auto& stream : mStreams)
       anyActive |= stream.mActive;
 
-   //Previews (clicking the sample) are handled by the mPolyMgr.
-   bool anyPreview = false;
-   for (int i = 0; i < kNumVoices; ++i)
-      anyPreview |= mPolyMgr.GetVoiceInfo(i).mPitch != -1;
-   if (anyPreview)
-   {
-      ComputeSliders(0);
-      mPolyMgr.Process(time, &mWriteBuffer, bufferSize);
-   }
-
    mSample->LockDataMutex(false);
 
    //Streams can start and finish within one buffer, so also check what was written.
-   for (int ch = 0; ch < numChannels && !anyActive && !anyPreview; ++ch)
+   for (int ch = 0; ch < numChannels && !anyActive; ++ch)
    {
       for (int i = 0; i < bufferSize && !anyActive; ++i)
          anyActive = mWriteBuffer.GetChannel(ch)[i] != 0;
    }
-   if (!anyActive && !anyPreview)
+   if (!anyActive)
       return;
 
    //Send it over to the mixer.
@@ -348,7 +369,7 @@ void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
    //Release streams whose clip is no longer around.
    for (auto& stream : mStreams)
    {
-      if (!stream.mActive || stream.mReleasing)
+      if (!stream.mActive || stream.mReleasing || stream.mPreview)
          continue;
       if (std::find(clips.begin(), clips.begin() + numClips, stream.mNote) == clips.begin() + numClips)
       {
@@ -416,6 +437,7 @@ void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
             stream = AllocateStream();
             stream->mNote = clip;
             stream->mActive = true;
+            stream->mPreview = false;
             stream->mReleasing = false;
             stream->mEnvelopeRelease = false;
             stream->mPos = target;
@@ -507,7 +529,7 @@ void SongCanvasRackSampler::RenderStream(ClipStream& stream, double time, int bu
          mWriteBuffer.GetChannel(ch)[bufferPos] += ofLerp(source[pos], source[pos + 1], blend) * gain;
       }
    }
-   else if (stream.mReleasing)
+   else if (stream.mReleasing || stream.mPreview) //A preview ends with the file.
    {
       stream.mActive = false;
    }
@@ -747,11 +769,10 @@ bool SongCanvasRackSampler::TestIntercepts(float x, float y, bool right)
 
 void SongCanvasRackSampler::FilesDropped(std::vector<std::string> files, int x, int y)
 {
-   Sample* s = new Sample();
-   s->LockDataMutex(true);
-   s->Read(files[0].c_str());
-   s->LockDataMutex(false);
-   SetSample(s);
+   if (files.empty())
+      return;
+   if (auto* sample = ReadSampleFile(files[0]))
+      SetSample(sample);
 }
 void SongCanvasRackSampler::SampleDropped(int x, int y, Sample* sample)
 {
@@ -850,112 +871,19 @@ void SongCanvasRackSampler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
       drawSettings.end = mSample->LengthInSamples();
       if (clip->mDuration >= 0)
          drawSettings.end = MIN(drawSettings.end, (float)((clip->mTrimStart + clip->mDuration * clip->GetPlaybackRate()) * mSample->GetOriginalSampleRate()));
+      const float clipSamples = drawSettings.end - drawSettings.start;
+      drawSettings.end = drawSettings.start + clipSamples * element->mVisibleEnd;
+      drawSettings.start += clipSamples * element->mVisibleStart;
       DrawAudioBuffer(rect.width, rect.height - 9, mSample->Data(), drawSettings);
-      auto ds = element->GetDragState();
 
-      if (ds != CanvasElementDragOperation::kNotDragged)
+      if (clip->mPitch != 48 && rect.width > 30)
       {
-         if (ds == CanvasElementDragOperation::kLeftDrag || ds == CanvasElementDragOperation::kRightDrag)
-         {
-            float fontSize = 8;
-            int pitch = clip->mPitch;
-            std::string sizeText;
-            bool renderAll = false;
-            float allMaxWidth;
-            float allExtraYOffset = 0;
-            int offsetY = rect.height - 11;
-
-
-            switch (mSongCanvas->mSamplerAudioResizeText)
-            {
-               case SongCanvas::EnumSamplerAudioResizeText::Scale:
-                  sizeText = NoteName(pitch, false, true);
-                  break;
-               case SongCanvas::EnumSamplerAudioResizeText::Pitch:
-                  sizeText = ofToString(pitch);
-                  break;
-               case SongCanvas::EnumSamplerAudioResizeText::Percent:
-               {
-                  float pitchDifference = 48 - pitch;
-                  float percent = roundf(powf(2, pitchDifference / 12.0f) * 100.0f);
-                  sizeText = ofToString(percent) + "%";
-                  break;
-               }
-               case SongCanvas::EnumSamplerAudioResizeText::Time:
-               {
-                  sizeText = ofGetSecondsToTimeMMSS(MAX(0, clip->mDuration), false, false, true);
-                  break;
-               }
-               case SongCanvas::EnumSamplerAudioResizeText::All:
-               {
-                  renderAll = true;
-
-                  float pitchDifference = 48 - pitch;
-                  float percent = powf(2, pitchDifference / 12.0f);
-                  sizeText = NoteName(pitch, false, true);
-
-                  std::string txS1, txS2;
-                  txS1 = ofToString(roundf(percent * 100)) + "%";
-                  txS2 = ofGetSecondsToTimeMMSS(MAX(0, clip->mDuration), false, false, true);
-
-                  allMaxWidth = MAX(gFont.GetStringWidth(txS1, fontSize), gFont.GetStringWidth(txS2, fontSize));
-
-                  sizeText += "\n" + ofToString(pitch);
-                  sizeText += "\n" + txS1;
-                  sizeText += "\n" + txS2;
-               }
-               break;
-            }
-
-            float textWidth;
-            float backHeight = fontSize - 1.0f;
-            if (renderAll)
-            {
-               offsetY += 13;
-               backHeight = gFont.GetStringHeight(sizeText, fontSize) * 4 + 3;
-               textWidth = allMaxWidth + 2.0f;
-               allExtraYOffset -= 2.0f;
-            }
-            else
-            {
-               textWidth = gFont.GetStringWidth(sizeText, fontSize);
-            }
-
-            float pad = 3.0f;
-            if (textWidth + pad < rect.width || renderAll)
-            {
-               ofRectangle backgroundRect;
-               if (ds == CanvasElementDragOperation::kLeftDrag)
-                  backgroundRect = { 0.f, offsetY - fontSize + 2.f + allExtraYOffset, textWidth + pad * 2.f, backHeight };
-               else if (ds == CanvasElementDragOperation::kRightDrag)
-                  backgroundRect = { rect.width - textWidth - pad * 2.f, offsetY - fontSize + 2.f + allExtraYOffset, textWidth + pad * 2.f, backHeight };
-
-               ofPushStyle();
-               ofFill();
-               ofSetColor(ofColor::black, 125);
-               ofRect(backgroundRect);
-               ofPopStyle();
-
-               ofPushStyle();
-               if (pitch == 48)
-                  ofSetColor(ofColor::cyan);
-               else
-                  ofSetColor(ofColor::white);
-
-               if (ds == CanvasElementDragOperation::kLeftDrag)
-                  DrawTextNormal(sizeText, 2, offsetY, fontSize);
-               else if (ds == CanvasElementDragOperation::kRightDrag)
-               {
-                  if (!renderAll)
-                     DrawTextRightJustify(sizeText, rect.width - 2, offsetY, fontSize);
-                  else
-                     DrawTextNormal(sizeText, rect.width - textWidth - 1, offsetY, fontSize);
-               }
-               ofPopStyle();
-            }
-         }
+         ofPushStyle();
+         ofSetColor(ofColor::white);
+         const int semitones = clip->mPitch - 48;
+         DrawTextRightJustify((semitones > 0 ? "+" : "") + ofToString(semitones), rect.width - 2, rect.height - 11, 8);
+         ofPopStyle();
       }
-
       ofPopMatrix();
    }
 }

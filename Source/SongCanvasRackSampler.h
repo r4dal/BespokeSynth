@@ -18,19 +18,24 @@ class SongCanvasRackSampler : public SongCanvasAudioRackElement, public IFloatSl
 public:
    SongCanvasRackSampler(const std::string& partName, SongCanvas* songCanvas);
    ~SongCanvasRackSampler();
-   void KillAudio();
+   void KillAudio(); //Stops previews.
+   void ClearStreams(); //Stops all audio immediately.
    std::string GetFlowGridElementType() const override { return "partsampler"; };
    void CreateUIControls() override;
    static IDrawableModule* Create() { return new SongCanvasRackSampler("Part", nullptr); };
    void OnEnter(SongCanvasNote* element, double time) override;
    void OnExit(SongCanvasNote* element, double time) override;
    void LoadFileSample();
+   static Sample* ReadSampleFile(const std::string& path); //Null if the file can't be played.
+   void ReleaseSample(); //Frees the sample of a removed rack element.
    void ApplyClipLength(SongCanvasNoteSampler* element); //Sizes a clip from its duration at the current tempo.
+   //Repitches a clip like a record: it covers the same audio, so its length changes with the speed.
+   void SetClipPitch(SongCanvasNoteSampler* element, int pitch);
    float GetPreferredWidth() const override;
    void ButtonClicked(ClickButton* button, double time) override;
    bool MouseMoved(float x, float y) override;
    void SetSample(Sample* sample);
-   int PlaySample(int notePitch = 48);
+   void PlaySample(int notePitch = 48); //Preview, independent of the timeline.
    void OnPostResize() override;
    void OnClicked(float x, float y, bool right) override;
    void SongCanvasOptionsUpdated() override;
@@ -111,6 +116,7 @@ private:
       const SongCanvasNote* mNote{ nullptr }; //Only used as an identifier once released.
       bool mActive{ false };
       bool mReleasing{ false };
+      bool mPreview{ false };
       bool mUseEnvelope{ false };
       bool mEnvelopeRelease{ false }; //Released at the end of its clip, so the envelope tail plays out.
       double mPos{ 0 }; //In file samples.
@@ -127,7 +133,6 @@ private:
    ClipStream* AllocateStream();
    void ReleaseStream(ClipStream& stream, double time, bool atClipEnd);
    void RenderStream(ClipStream& stream, double time, int bufferPos, float volume);
-   void ClearStreams();
 
    std::array<ClipStream, kMaxClipStreams> mStreams{};
    double mStreamMsPerBar{ -1 };
@@ -159,8 +164,6 @@ private:
    float mExpandPropertiesWidth{ 0 };
    ofVec2f mExpandPropertiesTrianglePos{ 0, 0 };
    ChannelBuffer mWriteBuffer;
-   int mSamplesPlaying{ 0 };
-   PolyphonyMgr mPolyMgr;
    SampleVoiceParams mVoiceParams{};
    float mSampleDisplayNameWidth{ 0 };
    const float mSampleDisplayNameWidthDefault{ 55 };
