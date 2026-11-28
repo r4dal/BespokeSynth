@@ -1535,7 +1535,7 @@ void SongCanvas::OnTransportAdvanced(float amount)
 {
    if (mResetNextBuffer)
    {
-      TheTransport->SetQueuedMeasure(gTime, mCanvas->mLoopStart);
+      TheTransport->SetQueuedMeasure(gTime, mMeasureStart + mCanvas->mLoopStart);
       mResetNextBuffer = false;
    }
 
@@ -1577,21 +1577,21 @@ void SongCanvas::OnTransportAdvanced(float amount)
       bool tryStop = false;
       if (timelineLoopActive)
       {
-         if (extendedLookaheadTime > mCanvas->mLoopEnd)
+         if (extendedLookaheadTime > mMeasureStart + mCanvas->mLoopEnd)
          {
             tryQueueLoop = true;
          }
       }
       else if (mOnEndMeasure == EnumOnEndMeasure::enumOEMLoop)
       {
-         if (extendedLookaheadTime > mCanvas->GetLength())
+         if (extendedLookaheadTime > mMeasureStart + mCanvas->GetLength())
          {
             tryQueueLoop = true;
          }
       }
       else if (mOnEndMeasure == EnumOnEndMeasure::enumOEMStop)
       {
-         if (extendedLookaheadTime > mCanvas->GetLength())
+         if (extendedLookaheadTime > mMeasureStart + mCanvas->GetLength())
          {
             tryStop = true;
             tryQueueLoop = true;
@@ -1599,14 +1599,17 @@ void SongCanvas::OnTransportAdvanced(float amount)
       }
       if (tryQueueLoop && !mLoopQueued)
       {
-         TheTransport->SetQueuedMeasure(gTime, mCanvas->mLoopStart);
+         TheTransport->SetQueuedMeasure(gTime, mMeasureStart + mCanvas->mLoopStart);
          mLoopQueued = true;
          if (tryStop && !TheSynth->IsAudioPaused())
             TheSynth->SetAudioPaused(true);
       }
-      if (lookAheadTime < mCanvas->GetLength())
-         lookAheadTime = mCanvas->mLoopStart + fmod(lookAheadTime - mCanvas->mLoopStart, mCanvas->mLoopEnd - mCanvas->mLoopStart);
-      mCanvasRelativeTime = (lookAheadTime - mMeasureStart) / mMeasureCount;
+      //The loop region is relative to the start of the canvas.
+      double lookAheadMeasure = lookAheadTime - mMeasureStart;
+      if (lookAheadMeasure < mCanvas->GetLength())
+         lookAheadMeasure = mCanvas->mLoopStart + fmod(lookAheadMeasure - mCanvas->mLoopStart, mCanvas->mLoopEnd - mCanvas->mLoopStart);
+      lookAheadTime = lookAheadMeasure + mMeasureStart;
+      mCanvasRelativeTime = lookAheadMeasure / mMeasureCount;
    }
    else //Local time Ops
    {
