@@ -1,69 +1,35 @@
 name: Build And Release
 
 on:
-  # Pushes to work branches only build and check formatting, they never release.
+  # Every branch is built when pushed. On main, which includes merged pull requests, the result also
+  # replaces the "Nightly" release.
   push:
-    branches-ignore:
-      - main
-    tags-ignore:
-      - '**'
-  pull_request:
-    types: [closed]
     branches:
-      - main
+      - '**'
   workflow_dispatch:
 
-# A newer push to a branch cancels the build of its previous commit. Release runs are never cancelled midway.
+# A newer push to a branch cancels the build of its previous commit. Runs on main are never cancelled
+# midway, so that a release is not left half published.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: write
 
 jobs:
-  check-release:
-    name: Release Existence Check
+  setup:
+    name: Choose Platforms
     runs-on: ubuntu-22.04
-    if: github.event_name == 'push' || github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch'
     outputs:
       platforms: ${{ steps.platforms.outputs.platforms }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-
-      - name: Read tag from template
-        id: read_tag
-        if: github.event_name != 'push'
-        run: |
-          tag_line="$(sed -n '1p' RELEASE_TEMPLATE.md)"
-          tag="${tag_line#Tag: }"
-          if [ -z "$tag" ]; then
-            echo "Could not read tag from RELEASE_TEMPLATE.md line 1"
-            exit 1
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-      - name: Fail if release already exists
-        if: github.event_name != 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="${{ steps.read_tag.outputs.tag }}"
-          if gh release view "$tag" --repo "${{ github.repository }}" > /dev/null 2>&1; then
-            echo "Release '$tag' already exists. Aborting."
-            exit 1
-          fi
-          echo "Release '$tag' does not exist. Proceeding."
-
       # Branch pushes build Windows and Linux. Put [all-builds] in the message of the last pushed commit
-      # to include macOS. Releases always build every platform.
+      # to include macOS. main and manual runs always build every platform.
       - name: Choose platforms
         id: platforms
         env:
-          INCLUDE_MAC: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, '[all-builds]') }}
+          INCLUDE_MAC: ${{ github.ref == 'refs/heads/main' || github.event_name != 'push' || contains(github.event.head_commit.message, '[all-builds]') }}
         run: |
           set -euo pipefail
           mac='{"name":"macOS-x64","runner":"macos-15","platform":"macos","artifact_name":"INSTALLER_MAC_NIGHTLY"}'
@@ -77,13 +43,13 @@ jobs:
 
   build:
     name: Build (${{ matrix.name }})
-    needs: check-release
+    needs: setup
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.check-release.outputs.platforms) }}
+        include: ${{ fromJSON(needs.setup.outputs.platforms) }}
 
     steps:
       - name: Checkout repository
@@ -143,7 +109,6 @@ jobs:
           restore-keys: ${{ matrix.name }}-
           variant: ${{ matrix.platform == 'windows' && 'sccache' || 'ccache' }}
           max-size: 500M
-          append-timestamp: false
 
       - name: Download and extract ASIO SDK (Windows)
         if: matrix.platform == 'windows'
@@ -304,7 +269,6 @@ jobs:
 
   code-formatting:
     name: Code Formatting
-    needs: check-release
     runs-on: ubuntu-22.04
     timeout-minutes: 15
 
@@ -363,8 +327,8 @@ jobs:
           cmake --build build --config Debug --target code-quality-pipeline-checks
 
   release:
-    name: Release
-    if: github.event_name != 'push'
+    name: Publish Nightly
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
     needs:
       - build
@@ -375,43 +339,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
-
-      - name: Read release template
-        id: release_template
-        run: |
-          set -euo pipefail
-          template="RELEASE_TEMPLATE.md"
-          tag_line="$(sed -n '1p' "$template")"
-          title_line="$(sed -n '2p' "$template")"
-
-          case "$tag_line" in
-            "Tag: "*) ;;
-            *)
-              echo "RELEASE_TEMPLATE.md line 1 must start with 'Tag: '"
-              exit 1
-              ;;
-          esac
-
-          case "$title_line" in
-            "Title: "*) ;;
-            *)
-              echo "RELEASE_TEMPLATE.md line 2 must start with 'Title: '"
-              exit 1
-              ;;
-          esac
-
-          tag="${tag_line#Tag: }"
-          title="${title_line#Title: }"
-
-          if [ -z "$tag" ] || [ -z "$title" ]; then
-            echo "RELEASE_TEMPLATE.md tag and title must not be empty"
-            exit 1
-          fi
-
-          {
-            echo "tag=$tag"
-            echo "title=$title"
-          } >> "$GITHUB_OUTPUT"
 
       - name: Download build artifacts
         uses: actions/download-artifact@v4
@@ -433,24 +360,36 @@ jobs:
             mv -- "$f" "${base}_${short_hash}_$(date +%F).${ext}"
           done
 
+          # The notes are RELEASE_TEMPLATE.md, without its old "Tag:" and "Title:" lines.
           image_url="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/RELEASE_IMAGE.png"
           {
             echo "![]($image_url)"
             echo ""
-            tail -n +3 RELEASE_TEMPLATE.md
-          } > releases/ReleaseNotes.md
+            echo "Built from commit ${{ github.sha }} on $(date +%F)."
+            echo ""
+            sed -e '/^Tag: /d' -e '/^Title: /d' RELEASE_TEMPLATE.md
+          } > ReleaseNotes.md
 
           ls -alFh releases
 
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2.6.2
-        with:
-          tag_name: ${{ steps.release_template.outputs.tag }}
-          name: ${{ steps.release_template.outputs.title }}
-          target_commitish: ${{ github.sha }}
-          body_path: releases/ReleaseNotes.md
-          files: |
-            releases/*.zip
-            releases/*.dmg
-            releases/*.gz
-          overwrite_files: true
+      # Replaced as a whole, so that old files don't pile up and the tag follows the newest build.
+      - name: Replace the Nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(releases/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No files to release, keeping the previous Nightly."
+            exit 1
+          fi
+          if gh release view Nightly > /dev/null 2>&1; then
+            gh release delete Nightly --yes --cleanup-tag
+          fi
+          gh release create Nightly "${files[@]}" \
+            --target "${{ github.sha }}" \
+            --title "Nightly Build" \
+            --notes-file ReleaseNotes.md \
+            --latest
