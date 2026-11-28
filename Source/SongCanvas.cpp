@@ -1987,11 +1987,16 @@ void SongCanvas::SaveState(FileStreamOut& out)
       out << seqLayers[i].layerName;
    }
 
-   int mixerCount = mMixers.size();
-   out << mixerCount;
-   for (int i = 0; i < mixerCount; ++i)
+   //Removed mixers can linger until the audio thread disposes of them. They no longer have cables to save.
+   std::vector<SongCanvasMixer*> mixers;
+   for (auto* mixer : mMixers)
    {
-      auto mixer = mMixers[i];
+      if (!mixer->mIsDeleted)
+         mixers.push_back(mixer);
+   }
+   out << static_cast<int>(mixers.size());
+   for (auto* mixer : mixers)
+   {
       out << mixer->mMixerIndex;
       mixer->Save(out);
    }
@@ -2130,6 +2135,14 @@ void SongCanvas::LoadState(FileStreamIn& in, int rev)
    else //NEW CANVAS LOADING
    {
       mCanvas->LoadState(in);
+   }
+
+   //Clips whose rack element is missing can't be used.
+   const auto loadedElements = mCanvas->GetElements(); //A copy, as we remove from the original.
+   for (auto* element : loadedElements)
+   {
+      if (dynamic_cast<SongCanvasNote*>(element)->GetRackElement() == nullptr)
+         mCanvas->RemoveElement(element);
    }
 
    //Repair clips that earlier builds allowed to leave the layers or to get a negative length.
@@ -2451,9 +2464,6 @@ void SongCanvas::Process(double time)
 
    std::lock_guard lock(mAudioStateMutex);
 
-   if (!mEnabled)
-      return;
-
    //Check if there's mixers in need of dumping.
    while (!mMixerDisposalQueue.empty())
    {
@@ -2462,6 +2472,9 @@ void SongCanvas::Process(double time)
       delete d;
       mMixerDisposalQueue.pop_back();
    }
+
+   if (!mEnabled)
+      return;
 
    //Process the audio making racks
    for (int i = 0; i < mAudioRacks.size(); ++i)

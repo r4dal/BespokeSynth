@@ -18,6 +18,8 @@ SongCanvasNote::SongCanvasNote(Canvas* canvas)
 
 void SongCanvasNote::SetupBase(SongCanvasRackElement* templateElement)
 {
+   if (templateElement == nullptr) //A damaged save, SongCanvas removes such clips after loading.
+      return;
    mName = templateElement->GetName();
    mNameCache = *mName;
    mRackPart = templateElement;
