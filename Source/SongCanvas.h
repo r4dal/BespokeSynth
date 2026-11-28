@@ -322,7 +322,7 @@ private:
 
    static const int mOffsetFromTopSpacing = 54; //old val 38, 44, 50
    static const int LayersListWidthSize = 162;
-   static const int LayerGripWidth = 12; //Drag handle at the left of each layer.
+   static const int LayerMarginWidth = 12; //Free space left of the layer controls, so a layer can always be grabbed.
    static const int AdvancedConfigHSize = 100;
    static const int FlowGridRowHeightSize = 32;
 
@@ -413,10 +413,11 @@ private:
 
    //Reordering layers by dragging their grip.
    int GetLayerAt(float y) const; //Closest layer to a height within the module.
-   void DrawLayerGrips();
+   int GetGrabbableLayerAt(float x, float y) const; //The layer that pressing here would drag, or -1.
+   void DrawLayerDragging();
    int mDraggedLayer{ -1 };
    int mLayerDropIndex{ -1 };
-   int mHoveredLayerGrip{ -1 };
+   int mHoveredLayer{ -1 };
    float mLayerDragY{ 0 };
    static constexpr float kLayerControlHeight = 15; //Used to centre the controls of a layer.
    int mClipPitchSelection{ 48 };
