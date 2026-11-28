@@ -880,9 +880,13 @@ void SongCanvas::Resize(float w, float h)
       mMeasureSize = (w - mStartCanvasXOffset) / mMeasureCount;
    }
 
-   int multiple = std::ceil((w - LayersListWidthSize) / mMeasureSize);
-   //Snap to a strict size.
-   w = LayersListWidthSize + multiple * mMeasureSize;
+   //When the measure count follows the width, snap to whole measures.
+   //Otherwise measures stretch to fit, and a loaded size has to be restored exactly.
+   if (mAutoScaleMeasureCount && !mReloadMeasureLoadFlag)
+   {
+      int multiple = std::ceil((w - mStartCanvasXOffset) / mMeasureSize - kMeasureSnapTolerance);
+      w = mStartCanvasXOffset + multiple * mMeasureSize;
+   }
    mWidth = w;
    mHeight = h;
 
@@ -1079,7 +1083,7 @@ void SongCanvas::ReloadMeasures(bool overrideAutoFit)
    }
    if (mAutoScaleMeasureCount && !overrideAutoFit)
    {
-      mMeasureCount = ceil(mCanvas->GetWidth() / mMeasureSize);
+      mMeasureCount = ceil(mCanvas->GetWidth() / mMeasureSize - kMeasureSnapTolerance);
       mMeasureCount = MAX(1, mMeasureCount);
    }
    else
@@ -1090,7 +1094,9 @@ void SongCanvas::ReloadMeasures(bool overrideAutoFit)
    {
       mMeasureEnd = mMeasureStart + mMeasureCount;
    }
-   mMeasureSize = ceil(mCanvas->GetWidth() / static_cast<float>(mMeasureCount));
+   //While auto scaling, the measure size stays put so that repeated layouts don't make the module creep wider.
+   if (!mAutoScaleMeasureCount || overrideAutoFit)
+      mMeasureSize = mCanvas->GetWidth() / static_cast<float>(mMeasureCount);
    mCanvas->SetLength(mMeasureCount); //This line is responsible for an untold amount of misery.
    if (mAlteredIntervalFlag)
    {
@@ -1873,6 +1879,7 @@ void SongCanvas::SaveState(FileStreamOut& out)
    out << mFlowGridRows;
    out << mInternalRackIDCounter; //We have to save this increment, so we don't get bugs where racks get assigned duplicate ids.
    mRackGrid->SaveElements(out);
+   mRackGrid->SaveRowLayout(out);
 
    //Let's save the canvas states now.
    mCanvas->SaveState(out);
@@ -1959,6 +1966,8 @@ void SongCanvas::LoadState(FileStreamIn& in, int rev)
       in >> mFlowGridRows;
    in >> mInternalRackIDCounter;
    mRackGrid->LoadElements(new SongCanvasRackFactory(this), in);
+   if (rev >= 12)
+      mRackGrid->LoadRowLayout(in);
 
    //time to set up our Canvas and scaling now
    //OLD CANVAS LOADING

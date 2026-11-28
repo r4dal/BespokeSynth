@@ -916,6 +916,63 @@ void FlowGrid::SaveElements(FileStreamOut& out)
    }
 }
 
+//Elements are referred to by their index in the element list, which is the order SaveElements() writes them in.
+void FlowGrid::SaveRowLayout(FileStreamOut& out) const
+{
+   out << static_cast<int>(mRows.size());
+   for (const auto& row : mRows)
+   {
+      out << static_cast<int>(row.elements.size());
+      for (auto* el : row.elements)
+      {
+         const auto found = std::find(mElementList.begin(), mElementList.end(), el);
+         out << static_cast<int>(found - mElementList.begin());
+      }
+   }
+}
+
+void FlowGrid::LoadRowLayout(FileStreamIn& in)
+{
+   int rowCount = 0;
+   in >> rowCount;
+   LoadStateValidate(rowCount >= 0 && rowCount <= mMaxRows);
+
+   std::vector<std::vector<FlowGridElement*>> layout(rowCount);
+   std::vector<bool> placed(mElementList.size(), false);
+   for (auto& row : layout)
+   {
+      int elementCount = 0;
+      in >> elementCount;
+      LoadStateValidate(elementCount >= 0 && elementCount <= static_cast<int>(mElementList.size()));
+      for (int i = 0; i < elementCount; ++i)
+      {
+         int index = 0;
+         in >> index;
+         LoadStateValidate(index >= 0 && index < static_cast<int>(mElementList.size()) && !placed[index]);
+         placed[index] = true;
+         row.push_back(mElementList[index]);
+      }
+   }
+
+   //Replace the automatic placement done while loading the elements.
+   for (auto& row : mRows)
+      row.elements.clear();
+   while (static_cast<int>(mRows.size()) < rowCount)
+      AddRow();
+   for (int i = 0; i < rowCount; ++i)
+      mRows[i].elements = layout[i];
+
+   //Anything the layout didn't mention still has to live somewhere.
+   for (size_t i = 0; i < mElementList.size(); ++i)
+   {
+      if (!placed[i] && !mRows.empty())
+         mRows.back().elements.push_back(mElementList[i]);
+   }
+
+   CheckCleanupRows();
+   RecalculateFlowGrid();
+}
+
 //Takes in a factory and uses it to restore the elements within. Destroys the factory when done.
 void FlowGrid::LoadElements(FlowGridElementFactory* factory, FileStreamIn& in)
 {

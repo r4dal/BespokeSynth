@@ -83,6 +83,9 @@ public:
 
    virtual void SaveElements(FileStreamOut& out);
    virtual void LoadElements(FlowGridElementFactory* factory, FileStreamIn& in);
+   //Which row each element sits in, and in what order. Load after LoadElements().
+   void SaveRowLayout(FileStreamOut& out) const;
+   void LoadRowLayout(FileStreamIn& in);
 
    FlowGridElement* GetSelectedGridElement() const { return mSelectedElement; }
    FlowGridElement* GetHoveredGridElement() const { return mHoveredElement; }

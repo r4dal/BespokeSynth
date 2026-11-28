@@ -87,7 +87,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 11; }
+   int GetModuleSaveStateRev() const override { return 12; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -346,6 +346,7 @@ private:
    int mMeasureCount{ 0 };
    int mMeasureEnd{ 0 }; //Secondary viewing style, translated internally to measure count.
    float mMeasureSize{ 0 };
+   static constexpr float kMeasureSnapTolerance = .001f; //Absorbs rounding errors, in measures.
    bool mAutoScaleMeasureCount{ true }; //If true, automatically increases the amount of measures the panel holds.
    bool mLoopOnEnd{ false };
    bool mResetButtonAlsoStops{ false };
