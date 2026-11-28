@@ -271,7 +271,8 @@ void Canvas::OnClicked(float x, float y, bool right)
          {
             SelectElement(mElements[i]);
             clickedElement = true;
-            mListener->CanvasElementClicked(mElements[i]);
+            if (mListener)
+               mListener->CanvasElementClicked(mElements[i]);
             if (mClickedElement)
                mClickedElementStartMousePos.set(TheSynth->GetRawMouseX(), TheSynth->GetRawMouseY());
 
