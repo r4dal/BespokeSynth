@@ -1012,8 +1012,8 @@ void SongCanvas::MoveLayerTo(int oldIndex, int newIndex)
          auto oA = seqLayers[idx - 1];
          auto cA = seqLayers[idx];
 
-         seqLayers[idx - 1].layerName = cA.layerName;
-         seqLayers[idx].layerName = oA.layerName;
+         seqLayers[idx - 1] = cA;
+         seqLayers[idx] = oA;
          idx--;
       }
       else
