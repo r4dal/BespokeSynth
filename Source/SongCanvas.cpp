@@ -1171,6 +1171,10 @@ void SongCanvas::FloatSliderUpdated(FloatSlider* slider, float oldVal, double ti
    {
       if (slider == mMeasureSlider || slider == mTransportSlider)
       {
+         std::lock_guard lock(mAudioStateMutex);
+         //A loop jump may already be queued, which would pull the playhead back.
+         TheTransport->CancelQueuedMeasure();
+         mLoopQueued = false;
          TheTransport->SetMeasureTime(mTime);
       }
    }
@@ -1701,9 +1705,11 @@ void SongCanvas::OnTransportAdvanced(float amount)
 
       bool tryQueueLoop = false;
       bool tryStop = false;
-      if (timelineLoopActive)
+      //The loop region only applies while the playhead is before its end. Placed after it, playback carries on.
+      const double loopEndTime = mMeasureStart + mCanvas->mLoopEnd;
+      if (timelineLoopActive && mTime < loopEndTime)
       {
-         if (extendedLookaheadTime > mMeasureStart + mCanvas->mLoopEnd)
+         if (extendedLookaheadTime > loopEndTime)
          {
             tryQueueLoop = true;
          }
