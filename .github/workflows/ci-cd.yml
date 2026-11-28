@@ -6,6 +6,9 @@ on:
   push:
     branches:
       - '**'
+    # Changes to the readme alone don't need a build.
+    paths-ignore:
+      - 'README.md'
   workflow_dispatch:
 
 # A newer push to a branch cancels the build of its previous commit. Runs on main are never cancelled

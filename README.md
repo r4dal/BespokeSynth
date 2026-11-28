@@ -1,12 +1,19 @@
 ![screenshot](ArtsyBespoke.png)
 
-Welcome to the SongCanvas fork of BespokeSynth!  It includes numerous fixes, improvements as well as a massive new module, the SongCanvas. A powerful DAW built directly into the highly modular synth that is Bespoke.
+## About this fork
 
-Check out the [releases](https://github.com/ArkyonVeil/BespokeSynth/releases)!
+This is my personal sandbox: a fork of [ArkyonVeil's SongCanvas fork](https://github.com/ArkyonVeil/BespokeSynth) of [BespokeSynth](https://github.com/BespokeSynth/BespokeSynth), adapted to my own needs.
 
-*BespokeSynth by @awwbees, further credit to respective contributors.*
+* **Goal:** stay as up to date as possible with the original BespokeSynth, while shaping SongCanvas, a DAW-like arrangement module, the way I want to use it.
+* **Credit:** the original SongCanvas is the work of [ArkyonVeil](https://github.com/ArkyonVeil).
+* **Vibecoded:** the improvements made in this fork are very much vibecoded (written with an AI assistant), so expect rough edges.
+* **No merge plans:** this project does not aim to be merged back into either of the projects above.
 
-*SongCanvas by @ArkyonVeil, build assistance by @r4dal*
+**Download:** the latest build is in the [Nightly release](https://github.com/r4dal/BespokeSynth/releases/tag/Nightly), replaced on every update. Back up your patches first.
+
+**Compatibility:** patches containing SongCanvas only open in this fork. Without SongCanvas, a patch saved here should open in a recent enough official nightly.
+
+*BespokeSynth by @awwbees, with credit to its respective contributors. SongCanvas by @ArkyonVeil. This fork by @r4dal.*
 
 ## Bespoke Synth (Original Readme)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](code_of_conduct.md)
