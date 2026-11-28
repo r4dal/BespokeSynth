@@ -564,16 +564,35 @@ void SongCanvas::DrawModule()
 
    if (mShowRealTime)
    {
-      float sDTime = round(mMeasureStart * (TheTransport->MsPerBar() / 1000) * 10) / 10;
-      float eDTime = round(mMeasureCount * (TheTransport->MsPerBar() / 1000) * 10) / 10;
-      float cDTime = round(mTime * (TheTransport->MsPerBar() / 1000) * 10) / 10;
+      //Work in whole tenths of a second: formatting rounded floats printed values like 9.39999.
+      const double tenthsPerMeasure = TheTransport->MsPerBar() / 100;
+      const long long startTenths = std::llround(mMeasureStart * tenthsPerMeasure);
+      long long endTenths = std::llround(mMeasureCount * tenthsPerMeasure);
+      const long long currentTenths = std::llround(mTime * tenthsPerMeasure);
+
+      auto formatTime = [](long long tenths, bool alwaysShowTenths)
+      {
+         std::string text;
+         if (tenths < 0)
+         {
+            text = "-";
+            tenths = -tenths;
+         }
+         if (tenths >= 600)
+            text += ofToString(tenths / 600) + ":";
+         text += ofToString(tenths % 600 / 10);
+         if (alwaysShowTenths || tenths % 10 != 0)
+            text += "." + ofToString(tenths % 10);
+         return text;
+      };
+
       std::string timeField;
 
       std::string std2;
 
       if (mStartEndMeasureMode && !mLocalMode)
       {
-         eDTime += sDTime;
+         endTenths += startTenths;
          std2 = "-";
       }
       else
@@ -581,27 +600,11 @@ void SongCanvas::DrawModule()
          std2 = "";
       }
 
-      std::string str1;
-      if (fmod(cDTime, 1) == 0)
-         str1 = ".0";
-      int mins1 = floor(sDTime / 60);
-      int mins2 = floor(eDTime / 60);
-      int mins3 = floor(cDTime / 60);
-      std::string strM1;
-      std::string strM2;
-      std::string strM3;
-      if (mins1 > 0)
-         strM1 = ofToString(mins1) + ":";
-      if (mins2 > 0)
-         strM2 = ofToString(mins2) + ":";
-      if (mins3 > 0)
-         strM3 = ofToString(mins3) + ":";
-
       std::string strStartMeasure;
       if (!mLocalMode)
-         strStartMeasure = "(" + strM1 + ofToString(fmod(sDTime, 60)) + ")" + std2;
-      std::string strMeasureCount = "(" + strM2 + ofToString(fmod(eDTime, 60)) + ")";
-      std::string strCurrentTime = " [" + strM3 + ofToString(fmod(cDTime, 60)) + str1 + "]";
+         strStartMeasure = "(" + formatTime(startTenths, false) + ")" + std2;
+      std::string strMeasureCount = "(" + formatTime(endTenths, false) + ")";
+      std::string strCurrentTime = " [" + formatTime(currentTenths, true) + "]";
 
       timeField = strStartMeasure + strMeasureCount + strCurrentTime;
       if (mWidth >= GetHeaderSingleRowMinSpace())
