@@ -26,6 +26,8 @@ jobs:
     name: Release Existence Check
     runs-on: ubuntu-22.04
     if: github.event_name == 'push' || github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch'
+    outputs:
+      platforms: ${{ steps.platforms.outputs.platforms }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -56,6 +58,23 @@ jobs:
           fi
           echo "Release '$tag' does not exist. Proceeding."
 
+      # Branch pushes build Windows and Linux. Put [all-builds] in the message of the last pushed commit
+      # to include macOS. Releases always build every platform.
+      - name: Choose platforms
+        id: platforms
+        env:
+          INCLUDE_MAC: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, '[all-builds]') }}
+        run: |
+          set -euo pipefail
+          mac='{"name":"macOS-x64","runner":"macos-15","platform":"macos","artifact_name":"INSTALLER_MAC_NIGHTLY"}'
+          windows='{"name":"windows-x64","runner":"windows-2025","platform":"windows","artifact_name":"INSTALLER_WIN_NIGHTLY"}'
+          linux='{"name":"linux-x64","runner":"ubuntu-22.04","platform":"linux","artifact_name":"INSTALLER_LIN_NIGHTLY"}'
+          platforms="$windows,$linux"
+          if [ "$INCLUDE_MAC" = "true" ]; then
+            platforms="$mac,$platforms"
+          fi
+          echo "platforms=[$platforms]" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.name }})
     needs: check-release
@@ -64,19 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: macOS-x64
-            runner: macos-15
-            platform: macos
-            artifact_name: INSTALLER_MAC_NIGHTLY
-          - name: windows-x64
-            runner: windows-2025
-            platform: windows
-            artifact_name: INSTALLER_WIN_NIGHTLY
-          - name: linux-x64
-            runner: ubuntu-22.04
-            platform: linux
-            artifact_name: INSTALLER_LIN_NIGHTLY
+        include: ${{ fromJSON(needs.check-release.outputs.platforms) }}
 
     steps:
       - name: Checkout repository
