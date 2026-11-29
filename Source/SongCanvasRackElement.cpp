@@ -476,11 +476,13 @@ std::vector<DropdownListElement> SongCanvasRackEnabler::GetRightClickOptions()
    for (int i = 0; i < kNumColors; ++i)
    {
       std::string label = std::string("color: ") + kEnablerPalette[i].name;
-      if (i == mColorIndex)
-         label += " *";
       options.push_back(DropdownListElement{ label, kFirstColorOption + i });
    }
    return options;
+}
+int SongCanvasRackEnabler::GetHighlightedRightClickOption() const
+{
+   return mColorIndex == -1 ? -1 : kFirstColorOption + mColorIndex;
 }
 void SongCanvasRackEnabler::SetColorIndex(int index)
 {

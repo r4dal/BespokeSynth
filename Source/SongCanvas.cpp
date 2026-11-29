@@ -2441,6 +2441,9 @@ void SongCanvas::OpenRightClickRackMenu(SongCanvasRackElement* element)
    mRackElementRightClickDropdown->AddLabel("---", 0);
    mRackElementRightClickDropdown->AddLabel("delete", (int)RackElementRightClickBaseOptions::Delete);
 
+   //The list highlights its current value. Without this, that would be whatever was picked last.
+   mRackElementRightClickIndex = element->GetHighlightedRightClickOption();
+
    mRackElementRightClickDropdown->SetPosition(p.x, p.y);
    mRackElementRightClickDropdown->OnClicked(1, 1, false);
    mRackElementRightClickDropdown->SetPosition(-500, -500);
