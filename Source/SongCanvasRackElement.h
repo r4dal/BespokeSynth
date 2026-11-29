@@ -203,7 +203,7 @@ public:
    void LoadState(FileStreamIn& in, int rev) override;
    int GetModuleSaveStateRev() const override { return 2; }
 
-   static constexpr int kNumColors = 14;
+   static constexpr int kNumColors = 15;
    void SetColorIndex(int index);
    void AssignUnusedColor(); //Picks the palette colour used by the fewest other enablers.
 
