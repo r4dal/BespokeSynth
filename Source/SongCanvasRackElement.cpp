@@ -472,7 +472,7 @@ void SongCanvasRackEnabler::HandleRightClickDropdown(int optionValue)
 }
 std::vector<DropdownListElement> SongCanvasRackEnabler::GetRightClickOptions()
 {
-   std::vector<DropdownListElement> options{ DropdownListElement{ "invert", kInvertOption } };
+   std::vector<DropdownListElement> options{ DropdownListElement{ mEnablerInverted ? "revert" : "invert", kInvertOption } };
    for (int i = 0; i < kNumColors; ++i)
    {
       std::string label = std::string("color: ") + kEnablerPalette[i].name;
