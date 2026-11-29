@@ -444,6 +444,7 @@ namespace
    { "indigo", ofColor(100, 95, 205) },
    { "maroon", ofColor(165, 55, 90) },
    { "brown", ofColor(175, 120, 75) },
+   { "olive", ofColor(145, 150, 50) },
    } };
 
    const int kInvertOption = 10;
