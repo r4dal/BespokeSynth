@@ -37,15 +37,13 @@ class IAudioSource : public virtual IPatchable
 {
 public:
    IAudioSource()
-   : mVizBuffer(VIZ_BUFFER_SECONDS * gSampleRate) //Initialize the visual buffer.
+   : mVizBuffer(VIZ_BUFFER_SECONDS * gSampleRate)
    {}
    virtual ~IAudioSource() {}
-   //Called by the Audio Processing thread to do audio work. Here, work is done resetting audio buffers, writing to attached modules's buffers, applying effects to samples, etc.
-   //At a rate of 48000hz/48k samples per second, and a default buffer size of 960. Expect this to run 50 times per second.
    virtual void Process(double time) = 0;
    IAudioReceiver* GetTarget(int index = 0);
    virtual int GetNumTargets() { return 1; }
-   RollingBuffer* GetVizBuffer() { return &mVizBuffer; } //Gets this module's visual buffer for animating audio cables and other FX.
+   RollingBuffer* GetVizBuffer() { return &mVizBuffer; }
 
 protected:
    void SyncOutputBuffer(int numChannels);
