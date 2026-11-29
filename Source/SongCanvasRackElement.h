@@ -206,6 +206,7 @@ public:
    static constexpr int kNumColors = 15;
    void SetColorIndex(int index);
    void AssignUnusedColor(); //Picks the palette colour used by the fewest other enablers.
+   bool HasLightClips() const;
 
 
 private:
