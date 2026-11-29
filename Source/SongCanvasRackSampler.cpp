@@ -265,6 +265,7 @@ void SongCanvasRackSampler::PlaySample(int notePitch)
    if (!mSample)
       return;
 
+   KillAudio(); //Restart rather than layering previews.
    ClipStream* stream = AllocateStream();
    stream->mNote = nullptr;
    stream->mActive = true;
