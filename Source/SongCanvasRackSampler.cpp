@@ -178,6 +178,9 @@ void SongCanvasRackSampler::SetSample(Sample* sample)
    if (sample == nullptr)
       return;
 
+   //The render thread draws the sample. Lock it out first, it takes the state mutex while rendering.
+   std::lock_guard<std::recursive_mutex> renderLock(TheSynth->GetRenderLock());
+
    std::unique_lock<std::recursive_mutex> lock;
    if (mSongCanvas)
       lock = std::unique_lock<std::recursive_mutex>(mSongCanvas->GetAudioStateMutex());
@@ -1076,6 +1079,7 @@ void SongCanvasRackSampler::RackSampleButton::OnClick(float x, float y, bool rig
       }
       if (mHoveredDrag)
       {
+         std::lock_guard<std::recursive_mutex> renderLock(TheSynth->GetRenderLock());
          TheSynth->GrabSample(mSample->Data(), mSample->Name());
          //Grabbing only takes the audio, which would be assumed to use the engine's sample rate. Copy everything.
          TheSynth->GetHeldSample()->CopyFrom(mSample);
