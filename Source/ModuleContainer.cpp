@@ -412,6 +412,20 @@ void ModuleContainer::DeleteModule(IDrawableModule* module, bool fail /*= true*/
 
    //Remove from the module registry
    RemoveFromVector(module, mModules, fail);
+   for (const auto iter : mModules)
+   {
+      if (iter->GetPatchCableSource())
+      {
+         std::vector<PatchCable*> cablesToDestroy;
+         for (auto cable : iter->GetPatchCableSource()->GetPatchCables())
+         {
+            if (cable->GetTarget() == module)
+               cablesToDestroy.push_back(cable);
+         }
+         for (const auto cable : cablesToDestroy)
+            cable->Destroy(false);
+      }
+   }
 
    // Remove all cables that targeted controls on this module
    IUIControl::DestroyCablesTargetingControls(module->GetUIControls());
