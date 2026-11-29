@@ -109,7 +109,8 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ matrix.name }}-${{ github.ref_name }}
-          restore-keys: ${{ matrix.name }}-
+          # New branches start from main's cache. The action appends a "-" to this itself.
+          restore-keys: ${{ matrix.name }}
           variant: ${{ matrix.platform == 'windows' && 'sccache' || 'ccache' }}
           max-size: 500M
 
