@@ -441,10 +441,10 @@ namespace
    { "lime", ofColor(150, 215, 60) },
    { "green", ofColor(55, 170, 85) },
    { "sky", ofColor(105, 205, 245) },
-   { "indigo", ofColor(100, 95, 205) },
+   { "magenta", ofColor(210, 50, 220) },
    { "maroon", ofColor(165, 55, 90) },
    { "brown", ofColor(175, 120, 75) },
-   { "olive", ofColor(145, 150, 50) },
+   { "petrol", ofColor(30, 105, 115) },
    } };
 
    const int kInvertOption = 10;
