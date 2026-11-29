@@ -437,7 +437,7 @@ namespace
    { "blue", ofColor(75, 135, 235) },
    { "purple", ofColor(150, 105, 230) },
    { "pink", ofColor(225, 95, 175) },
-   { "grey", ofColor(180, 180, 180) },
+   { "white", ofColor(245, 245, 245) },
    { "lime", ofColor(150, 215, 60) },
    { "green", ofColor(55, 170, 85) },
    { "sky", ofColor(105, 205, 245) },
