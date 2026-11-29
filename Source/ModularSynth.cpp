@@ -3309,6 +3309,7 @@ IUIControl* ModularSynth::FindUIControl(std::string path)
 
 void ModularSynth::GrabSample(ChannelBuffer* data, std::string name, bool window, int numBars)
 {
+   std::lock_guard<std::recursive_mutex> renderLock(mRenderLock); //the render thread draws the held sample
    delete mHeldSample;
    mHeldSample = new Sample();
    mHeldSample->Create(data);
@@ -3337,13 +3338,17 @@ void ModularSynth::GrabSample(ChannelBuffer* data, std::string name, bool window
 
 void ModularSynth::GrabSample(std::string filePath)
 {
+   Sample* sample = new Sample();
+   sample->Read(filePath.c_str());
+
+   std::lock_guard<std::recursive_mutex> renderLock(mRenderLock);
    delete mHeldSample;
-   mHeldSample = new Sample();
-   mHeldSample->Read(filePath.c_str());
+   mHeldSample = sample;
 }
 
 void ModularSynth::ClearHeldSample()
 {
+   std::lock_guard<std::recursive_mutex> renderLock(mRenderLock);
    delete mHeldSample;
    mHeldSample = nullptr;
 }

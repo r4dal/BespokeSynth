@@ -2382,6 +2382,7 @@ void SongCanvas::AddNewRackPart(SongCanvasRackElement* element, bool autoSetup)
 void SongCanvas::DeleteRackElement(SongCanvasRackElement* element)
 {
    ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
+   std::lock_guard<std::recursive_mutex> renderLock(TheSynth->GetRenderLock());
    std::lock_guard lock(mAudioStateMutex);
    if (element == mCurrentElementBeingRenamed)
       mCurrentElementBeingRenamed = nullptr;
