@@ -202,6 +202,10 @@ jobs:
           set -e
           cmake --build build --config Release --target nightly-package
 
+      - name: TEMPORARY simulate a missing installer
+        if: matrix.platform == 'macos'
+        run: rm -v build/nightly/*.dmg
+
       # Creating the disk image occasionally fails on the runners, and the build still reports success.
       - name: Make sure the macOS installer exists
         if: matrix.platform == 'macos'
