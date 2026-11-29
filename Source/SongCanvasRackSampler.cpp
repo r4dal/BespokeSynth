@@ -346,9 +346,14 @@ void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
    int numClips = 0;
    double firstMeasure = 0;
    double lastMeasure = 0;
-   const bool playing = IsRackEnabled() &&
-                        mSongCanvas->GetPlayheadMeasures(0, firstMeasure) &&
-                        mSongCanvas->GetPlayheadMeasures(bufferSize - 1, lastMeasure);
+   const bool movingAtStart = mSongCanvas->GetPlayheadMeasures(0, firstMeasure);
+   const bool movingAtEnd = mSongCanvas->GetPlayheadMeasures(bufferSize - 1, lastMeasure);
+   const bool playing = IsRackEnabled() && (movingAtStart || movingAtEnd);
+   //The playhead can start moving partway through a buffer, right after a transport reset.
+   if (!movingAtStart)
+      firstMeasure = lastMeasure;
+   if (!movingAtEnd)
+      lastMeasure = firstMeasure;
    if (playing)
    {
       for (auto* note : mSongCanvas->GetAudioNotes())

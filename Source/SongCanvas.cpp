@@ -2488,6 +2488,8 @@ bool SongCanvas::GetPlayheadMeasures(int sampleOffset, double& measures) const
    const double offsetMs = sampleOffset * gInvSampleRateMs;
    if (!mLocalMode)
    {
+      if (TheTransport->IsWaitingForDownbeat(gTime + offsetMs))
+         return false;
       //The transport accounts for queued loop jumps.
       measures = TheTransport->GetMeasureTime(gTime + offsetMs) - mMeasureStart;
       return true;

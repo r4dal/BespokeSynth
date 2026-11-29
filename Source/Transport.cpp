@@ -140,6 +140,7 @@ void Transport::Advance(double ms)
       if (mQueuedMeasure != -1)
       {
          mMeasureTime = mQueuedMeasure + (mMeasureTime - mJumpFromMeasure);
+         mSuppressEventsBeforeJump = false;
 
          if (mSeekMsAfterJump != 0.0)
          {
@@ -303,10 +304,20 @@ void Transport::DrawModule()
 
 void Transport::Reset(bool timeSensitive /*= false*/)
 {
+   //listeners fire events ahead of time (event lookahead, plus up to a buffer), so park far enough before the jump that the downbeat's
+   //events haven't already been passed. parking right at the jump made sequencers skip their first step after a reset
+   double preRollMeasures = (GetEventLookaheadMs() + gBufferSizeMs) / MsPerBar() + .0001;
+   preRollMeasures = std::min(preRollMeasures, .9999);
+   const double jumpFromMeasure = mLoopEndMeasure != -1 ? mLoopEndMeasure : 1;
+   mMeasureTime = jumpFromMeasure - preRollMeasures;
+   mSuppressEventsBeforeJump = true; //...but don't play the tail of the measure we parked in
+
    if (timeSensitive) //try to line up downbeat with when user actually gave this input
       mSeekMsAfterJump = gBufferSizeMs;
 
-   SetQueuedMeasure(gTime, 0);
+   //Jump exactly at the boundary we parked before. SetQueuedMeasure() would pick its own point relative to now.
+   mQueuedMeasure = 0;
+   mJumpFromMeasure = jumpFromMeasure;
 
    if (TheSynth->IsAudioPaused())
       TheSynth->SetAudioPaused(false);
@@ -700,6 +711,8 @@ void Transport::UpdateListeners(double jumpMs)
             int newStep = GetQuantized(checkTime, &info, &remainderMs);
             bool oldJumped = IsPastQueuedMeasureJump(checkTime - jumpMs);
             bool newJumped = IsPastQueuedMeasureJump(checkTime);
+            if (mSuppressEventsBeforeJump && !newJumped)
+               continue;
             if (oldStep != newStep ||
                 oldJumped != newJumped)
             {
