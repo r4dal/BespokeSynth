@@ -165,6 +165,7 @@ public:
       }
    }
    bool IsPastQueuedMeasureJump(double time) const;
+   double GetQueuedMeasure() const { return mQueuedMeasure; } //Where a pending jump lands, or -1.
    //True while waiting, after a reset, for the jump to the downbeat. Nothing should play then.
    bool IsWaitingForDownbeat(double time) const { return mSuppressEventsBeforeJump && !IsPastQueuedMeasureJump(time); }
    double GetMeasureFraction(NoteInterval interval);
