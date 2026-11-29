@@ -49,6 +49,7 @@ public:
    float GetPreferredWidth() const override;
    virtual void HandleRightClickDropdown(int optionValue){};
    virtual std::vector<DropdownListElement> GetRightClickOptions() { return {}; };
+   virtual int GetHighlightedRightClickOption() const { return -1; } //Shown in yellow, -1 for none.
    virtual void DrawRackGraphics() = 0;
    virtual bool NoteOverlapSustain() { return false; } //If overlapping/next to another of the same rack, skip on-exit
 
@@ -206,6 +207,8 @@ public:
    static constexpr int kNumColors = 15;
    void SetColorIndex(int index);
    void AssignUnusedColor(); //Picks the palette colour used by the fewest other enablers.
+   bool HasLightClips() const;
+   int GetHighlightedRightClickOption() const override;
 
 
 private:

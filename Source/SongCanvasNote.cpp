@@ -82,8 +82,8 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
          colourMul += 0.15f;
       if (!isActive)
          colourMul -= 0.5f;
-      auto colA1 = ofColor(mCurrentColor.r * colourMul, mCurrentColor.g * colourMul, mCurrentColor.b * colourMul);
-      auto colA2 = ofColor(mCurrentColorGrad.r * colourMul, mCurrentColorGrad.g * colourMul, mCurrentColorGrad.b * colourMul);
+      auto colA1 = ofColor(MIN(255, mCurrentColor.r * colourMul), MIN(255, mCurrentColor.g * colourMul), MIN(255, mCurrentColor.b * colourMul));
+      auto colA2 = ofColor(MIN(255, mCurrentColorGrad.r * colourMul), MIN(255, mCurrentColorGrad.g * colourMul), MIN(255, mCurrentColorGrad.b * colourMul));
       if (isActive)
          ofSetColorGradient(colA2, colA1, ofVec2f(rect.width / 2, rect.y + rect.height * 0.66), ofVec2f(rect.width / 2, rect.y + rect.height));
       else
@@ -97,7 +97,9 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
       //Draw unique rack based graphics for the canvas element
       mRackPart->DrawCanvasNoteGraphics(this, rect);
 
-      if (isActive)
+      if (mDarkText)
+         ofSetColor(ofColor(25, 25, 25));
+      else if (isActive)
          ofSetColor(ofColor::white);
       else
          ofSetColor(ofColor(125, 125, 125));

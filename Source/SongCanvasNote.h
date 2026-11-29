@@ -37,6 +37,7 @@ public:
 
    ofColor mCurrentColor;
    ofColor mCurrentColorGrad;
+   bool mDarkText{ false }; //For clips too light to carry white text.
 
 protected:
    bool CanDragSnapToZero() override { return false; };
