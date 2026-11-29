@@ -779,8 +779,31 @@ void SongCanvasRackSampler::FilesDropped(std::vector<std::string> files, int x, 
    if (auto* sample = ReadSampleFile(files[0]))
       SetSample(sample);
 }
+
+namespace
+{
+   bool IsSameAudio(Sample* a, Sample* b)
+   {
+      if (a->LengthInSamples() != b->LengthInSamples() || a->NumChannels() != b->NumChannels() ||
+          a->GetOriginalSampleRate() != b->GetOriginalSampleRate())
+         return false;
+
+      for (int ch = 0; ch < a->NumChannels(); ++ch)
+      {
+         const float* data = a->Data()->GetChannel(ch);
+         if (!std::equal(data, data + a->LengthInSamples(), b->Data()->GetChannel(ch)))
+            return false;
+      }
+      return true;
+   }
+}
+
 void SongCanvasRackSampler::SampleDropped(int x, int y, Sample* sample)
 {
+   //Letting go of a sample over the sampler it came from must not reset its clips.
+   if (mSample && IsSameAudio(mSample, sample))
+      return;
+
    Sample* s = new Sample();
    s->LockDataMutex(true);
    s->CopyFrom(sample);
@@ -1053,6 +1076,8 @@ void SongCanvasRackSampler::RackSampleButton::OnClick(float x, float y, bool rig
       if (mHoveredDrag)
       {
          TheSynth->GrabSample(mSample->Data(), mSample->Name());
+         //Grabbing only takes the audio, which would be assumed to use the engine's sample rate. Copy everything.
+         TheSynth->GetHeldSample()->CopyFrom(mSample);
       }
    }
 }
