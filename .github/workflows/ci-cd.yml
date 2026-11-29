@@ -202,6 +202,26 @@ jobs:
           set -e
           cmake --build build --config Release --target nightly-package
 
+      # Creating the disk image occasionally fails on the runners, and the build still reports success.
+      - name: Make sure the macOS installer exists
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if compgen -G 'build/nightly/*.dmg' > /dev/null; then
+              exit 0
+            fi
+            echo "::warning::No installer was produced, packaging again (retry $attempt of 3)."
+            hdiutil detach /Volumes/Bespoke -force || true
+            sleep 20
+            cmake --build build --config Release --target nightly-package
+          done
+          if ! compgen -G 'build/nightly/*.dmg' > /dev/null; then
+            echo "::error::The macOS installer could not be created."
+            exit 1
+          fi
+
       - name: Sign macOS app (ad-hoc)
         if: matrix.platform == 'macos'
         run: |
@@ -329,6 +349,28 @@ jobs:
         run: |
           set -e
           cmake --build build --config Debug --target code-quality-pipeline-checks
+
+  # Only after every build succeeded, so that a good cache is never traded for a worse one.
+  prune-caches:
+    name: Delete Old Caches
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      actions: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Keep the newest cache of each platform
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: scripts/ci/prune_caches.sh newest "$REF"
 
   release:
     name: Publish Nightly

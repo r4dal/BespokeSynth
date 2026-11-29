@@ -1,0 +1,26 @@
+name: Clean Up Caches
+
+# A deleted branch's caches can't be used again. GitHub only runs this once it is on main.
+on: delete
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    name: Delete Branch Caches
+    if: github.event.ref_type == 'branch'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Delete the branch's caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.ref }}
+        run: scripts/ci/prune_caches.sh all "refs/heads/$BRANCH"
