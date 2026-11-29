@@ -152,15 +152,22 @@ public:
       mLoopStartMeasure = -1;
       mLoopEndMeasure = -1;
       mQueuedMeasure = -1;
+      mSuppressEventsBeforeJump = false;
    }
    void SetQueuedMeasure(double time, double measure);
    //Drops a pending jump, for instance after seeking. The jumps of an active loop are kept.
    void CancelQueuedMeasure()
    {
       if (mLoopEndMeasure == -1)
+      {
          mQueuedMeasure = -1;
+         mSuppressEventsBeforeJump = false; //Without a jump to wait for, events would stay silenced.
+      }
    }
    bool IsPastQueuedMeasureJump(double time) const;
+   double GetQueuedMeasure() const { return mQueuedMeasure; } //Where a pending jump lands, or -1.
+   //True while waiting, after a reset, for the jump to the downbeat. Nothing should play then.
+   bool IsWaitingForDownbeat(double time) const { return mSuppressEventsBeforeJump && !IsPastQueuedMeasureJump(time); }
    double GetMeasureFraction(NoteInterval interval);
    int GetStepsPerMeasure(ITimeListener* listener);
    int GetSyncedStep(double time, ITimeListener* listener, const TransportListenerInfo* listenerInfo, int length = -1);
@@ -242,6 +249,7 @@ private:
    bool mWantSetRandomTempo{ false };
    float mNudgeFactor{ 0 };
    double mSeekMsAfterJump{ 0.0 };
+   bool mSuppressEventsBeforeJump{ false }; //after a reset, don't fire the old measure's remaining events while waiting for the jump to the downbeat
 
    std::list<TransportListenerInfo> mListeners;
    std::list<IAudioPoller*> mAudioPollers;

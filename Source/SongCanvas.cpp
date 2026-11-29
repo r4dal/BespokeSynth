@@ -1305,7 +1305,19 @@ void SongCanvas::ButtonClicked(ClickButton* button, double time)
    {
       if (!mLocalMode)
       {
-         mResetNextBuffer = true;
+         if (TheSynth->IsAudioPaused() || mResetButtonAlsoStops)
+         {
+            //Nothing will be playing: move right away, so nothing is heard from the old position on resume.
+            std::lock_guard lock(mAudioStateMutex);
+            TheTransport->CancelQueuedMeasure();
+            mTime = mMeasureStart + mCanvas->mLoopStart;
+            TheTransport->SetMeasureTime(mTime);
+            mLoopQueued = false;
+         }
+         else
+         {
+            mResetNextBuffer = true;
+         }
 
          //TheTransport->SetMeasureTime(mCanvas->mLoopStart);
 
@@ -1713,6 +1725,9 @@ void SongCanvas::OnTransportAdvanced(float amount)
    if (!mLocalMode || (mLocalMode && mLocalSynced && mOnEndMeasure == enumOEMLoop))
    {
       mTime = TheTransport->GetMeasureTime(gTime);
+      //After a transport reset it briefly waits near the end of a measure: show where it's about to land.
+      if (TheTransport->IsWaitingForDownbeat(gTime))
+         mTime = TheTransport->GetQueuedMeasure();
       lookAheadTime = TheTransport->GetMeasureTime(gTime + lookaheadBufferMs);
    }
    else
@@ -2488,6 +2503,8 @@ bool SongCanvas::GetPlayheadMeasures(int sampleOffset, double& measures) const
    const double offsetMs = sampleOffset * gInvSampleRateMs;
    if (!mLocalMode)
    {
+      if (TheTransport->IsWaitingForDownbeat(gTime + offsetMs))
+         return false;
       //The transport accounts for queued loop jumps.
       measures = TheTransport->GetMeasureTime(gTime + offsetMs) - mMeasureStart;
       return true;
@@ -2632,6 +2649,16 @@ void SongCanvas::SortMixers(int reserveIndex)
 void SongCanvas::Poll()
 {
    std::lock_guard lock(mAudioStateMutex);
+
+   //Audio interrupted by a pause would be faded out on resume, heard as a bump if the playhead moved.
+   if (TheSynth->IsAudioPaused())
+   {
+      for (auto* rack : mAudioRacks)
+      {
+         if (auto* sampler = dynamic_cast<SongCanvasRackSampler*>(rack))
+            sampler->ClearStreams();
+      }
+   }
 
    //Are we having fun with the Tempo (or time signature)? Update it here:
    if (mLastMsPerBar != TheTransport->MsPerBar())
