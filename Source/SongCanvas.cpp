@@ -1404,12 +1404,15 @@ bool SongCanvas::CanvasPressed(Canvas* canvas, float x, float y)
    const float moduleX = canvasPos.x + x;
    const float moduleY = canvasPos.y + y;
 
-   //Dragging across a clip with the cut key held removes that part, instead of moving the clip.
-   mCutClip = IsKeyHeld(kCutKey) ? GetClipAt(moduleX, moduleY) : nullptr;
+   //Dragging across a clip with Ctrl held removes that part. Resizing from an edge works as usual.
+   mCutClip = IsCutModifierHeld() && !IsOnResizeEdge(moduleX, moduleY) ? GetClipAt(moduleX, moduleY) : nullptr;
    if (mCutClip != nullptr)
    {
       mCutPressX = moduleX;
       mCutDragX = moduleX;
+      //Without a drag this stays a Ctrl click, which adds the clip to the selection or removes it.
+      mCanvas->SelectElement(mCutClip);
+      CanvasElementClicked(mCutClip);
       return true;
    }
 
@@ -1502,7 +1505,7 @@ void SongCanvas::MouseReleased()
    mFadeDragClip = nullptr;
    if (mCutClip != nullptr)
    {
-      if (IsKeyHeld(kCutKey)) //Letting go of the key first cancels.
+      if (IsCutModifierHeld()) //Letting go of Ctrl first cancels.
          CutSelectedRange();
       mCutClip = nullptr;
    }
@@ -2020,6 +2023,24 @@ void SongCanvas::DragFadeHandle(float x)
    mFadeDragClip->mFadeOut = mDraggingFadeIn ? fadeOut : fade;
 }
 
+bool SongCanvas::IsOnResizeEdge(float x, float y) const
+{
+   const auto canvasPos = mCanvas->GetPosition(true);
+   const float canvasX = x - canvasPos.x;
+   const float canvasY = y - canvasPos.y;
+   const float reach = 3 / gDrawScale; //The same as the canvas uses.
+   for (auto* element : mCanvas->GetElements())
+   {
+      if (!element->GetHighlighted() || !element->IsResizable())
+         continue;
+      const ofRectangle rect = element->GetRect(false, false);
+      if (canvasY >= rect.y && canvasY < rect.y + rect.height &&
+          (std::abs(rect.x - canvasX) < reach || std::abs(rect.x + rect.width - canvasX) < reach))
+         return true;
+   }
+   return false;
+}
+
 SongCanvasNote* SongCanvas::GetClipAt(float x, float y) const
 {
    const auto canvasPos = mCanvas->GetPosition(true);
@@ -2070,6 +2091,7 @@ void SongCanvas::CutSelectedRange()
       return;
 
    SongCanvasNote* clip = mCutClip;
+   mCanvas->SelectElement(clip); //This was a cut, so undo the selection change made when pressing.
    const double start = clip->GetStart();
    const double end = clip->GetEnd();
    const double shortest = 1.0 / 64 / GetCanvasLengthInMeasures();
@@ -2132,7 +2154,7 @@ void SongCanvas::CutSelectedRange()
 void SongCanvas::DrawCutSelection()
 {
    double from, to;
-   if (!IsKeyHeld(kCutKey) || !GetCutRange(from, to))
+   if (!IsCutModifierHeld() || !GetCutRange(from, to))
       return;
 
    const auto canvasPos = mCanvas->GetPosition(true);
