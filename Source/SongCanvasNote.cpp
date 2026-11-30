@@ -50,6 +50,7 @@ CanvasElement* SongCanvasNote::CreateDuplicate() const
    element->mRow = mRow;
    element->mOffset = mOffset;
    element->mLength = mLength;
+   element->mFactoryArgs = mFactoryArgs;
    element->SetupBase(mRackPart);
    return element;
 }

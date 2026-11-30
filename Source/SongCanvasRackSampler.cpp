@@ -1348,6 +1348,7 @@ CanvasElement* SongCanvasNoteSampler::CreateDuplicate() const
    element->mDuration = mDuration;
    element->mFadeIn = mFadeIn;
    element->mFadeOut = mFadeOut;
+   element->mFactoryArgs = mFactoryArgs; //Saved to recreate the same type of clip on load.
    element->SetupBase(GetRackElement());
    return element;
 }
