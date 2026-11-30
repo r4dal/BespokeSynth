@@ -1416,6 +1416,9 @@ bool SongCanvas::CanvasPressed(Canvas* canvas, float x, float y)
       return true;
    }
 
+   if (IsCutModifierHeld()) //Anything else done with Ctrl is left to the canvas.
+      return false;
+
    //Fade handles sit on top of clips, which would otherwise get dragged.
    mFadeDragClip = GetFadeHandleAt(moduleX, moduleY, mDraggingFadeIn);
    return mFadeDragClip != nullptr;
@@ -2061,7 +2064,9 @@ SongCanvasNote* SongCanvas::GetClipAt(float x, float y) const
 double SongCanvas::GetCanvasPositionAt(float x) const
 {
    const double visibleMeasures = mCanvas->mViewEnd - mCanvas->mViewStart;
-   const double measure = mCanvas->mViewStart + (x - mCanvas->GetPosition(true).x) / mCanvas->GetWidth() * visibleMeasures;
+   //Limited to what is in view, so that dragging past the edge doesn't select what can't be seen.
+   const double inView = std::clamp<double>((x - mCanvas->GetPosition(true).x) / mCanvas->GetWidth(), 0, 1);
+   const double measure = mCanvas->mViewStart + inView * visibleMeasures;
    return measure / GetCanvasLengthInMeasures();
 }
 
