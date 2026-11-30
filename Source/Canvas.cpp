@@ -254,6 +254,9 @@ bool Canvas::IsRowVisible(int row) const
 
 void Canvas::OnClicked(float x, float y, bool right)
 {
+   if (!right && mListener && mListener->CanvasPressed(this, x, y))
+      return;
+
    if (right && mListener)
    {
       for (int i = (int)mElements.size() - 1; i >= 0; --i)

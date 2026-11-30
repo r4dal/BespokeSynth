@@ -1395,22 +1395,31 @@ void SongCanvas::CheckboxUpdated(Checkbox* checkbox, double time)
       Resize(mWidth, mHeight);
    }
 }
-void SongCanvas::OnClicked(float x, float y, bool right)
+//Clicks on the canvas go straight to it, without passing through the module's OnClicked.
+bool SongCanvas::CanvasPressed(Canvas* canvas, float x, float y)
 {
+   if (canvas != mCanvas)
+      return false;
+   const auto canvasPos = mCanvas->GetPosition(true);
+   const float moduleX = canvasPos.x + x;
+   const float moduleY = canvasPos.y + y;
+
    //Dragging across a clip with the cut key held removes that part, instead of moving the clip.
-   mCutClip = !right && IsKeyHeld(kCutKey) ? GetClipAt(x, y) : nullptr;
+   mCutClip = IsKeyHeld(kCutKey) ? GetClipAt(moduleX, moduleY) : nullptr;
    if (mCutClip != nullptr)
    {
-      mCutPressX = x;
-      mCutDragX = x;
-      return;
+      mCutPressX = moduleX;
+      mCutDragX = moduleX;
+      return true;
    }
 
    //Fade handles sit on top of clips, which would otherwise get dragged.
-   mFadeDragClip = right ? nullptr : GetFadeHandleAt(x, y, mDraggingFadeIn);
-   if (mFadeDragClip != nullptr)
-      return;
+   mFadeDragClip = GetFadeHandleAt(moduleX, moduleY, mDraggingFadeIn);
+   return mFadeDragClip != nullptr;
+}
 
+void SongCanvas::OnClicked(float x, float y, bool right)
+{
    IDrawableModule::OnClicked(x, y, right);
 
    const int grabbedLayer = right ? -1 : GetGrabbableLayerAt(x, y);

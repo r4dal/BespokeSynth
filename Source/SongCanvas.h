@@ -128,6 +128,7 @@ public:
    bool IsLayerActive(int layerId) const { return layerId >= 0 && layerId < static_cast<int>(seqLayers.size()) && seqLayers[layerId].enabled; }
    bool IsCanvasElementActive(SongCanvasNote* element) const;
    void CanvasElementClicked(CanvasElement* element) override;
+   bool CanvasPressed(Canvas* canvas, float x, float y) override;
    bool CanvasElementRightClicked(CanvasElement* element, float x, float y) override;
    float GetCanvasLengthInMeasures() const { return mCanvas->GetLength(); }
    void MarkCanvasDirty() { mPartCanvasDirty = true; }
