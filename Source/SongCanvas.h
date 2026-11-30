@@ -435,7 +435,7 @@ private:
    SongCanvasNoteSampler* mFadeDragClip{ nullptr };
    bool mDraggingFadeIn{ true };
    FadeHandle mDraggingFadeHandle{ FadeHandle::Length };
-   //Removing part of a clip by dragging across it while holding Ctrl (Command on macOS).
+   //Removing part of a selected clip by dragging across it while holding Ctrl (Command on macOS).
    static bool IsCutModifierHeld() { return GetKeyModifiers() == kModifier_Command; }
    bool IsOnResizeEdge(float x, float y) const; //Whether the canvas would resize a selected clip from here.
    SongCanvasNote* GetClipAt(float x, float y) const;

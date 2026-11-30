@@ -1404,14 +1404,15 @@ bool SongCanvas::CanvasPressed(Canvas* canvas, float x, float y)
    const float moduleX = canvasPos.x + x;
    const float moduleY = canvasPos.y + y;
 
-   //Dragging across a clip with Ctrl held removes that part. Resizing from an edge works as usual.
+   //Dragging across a selected clip with Ctrl held removes that part. Resizing from an edge works as usual,
+   //and the canvas handles other clips: a Ctrl click selects them.
    mCutClip = IsCutModifierHeld() && !IsOnResizeEdge(moduleX, moduleY) ? GetClipAt(moduleX, moduleY) : nullptr;
+   if (mCutClip != nullptr && !mCutClip->GetHighlighted())
+      mCutClip = nullptr;
    if (mCutClip != nullptr)
    {
       mCutPressX = moduleX;
       mCutDragX = moduleX;
-      //Without a drag this stays a Ctrl click, which adds the clip to the selection or removes it.
-      mCanvas->SelectElement(mCutClip);
       CanvasElementClicked(mCutClip);
       return true;
    }
@@ -1509,7 +1510,13 @@ void SongCanvas::MouseReleased()
    if (mCutClip != nullptr)
    {
       if (IsCutModifierHeld()) //Letting go of Ctrl first cancels.
-         CutSelectedRange();
+      {
+         double from, to;
+         if (GetCutRange(from, to))
+            CutSelectedRange();
+         else
+            mCanvas->SelectElement(mCutClip); //Without a drag this is a Ctrl click, which unselects the clip.
+      }
       mCutClip = nullptr;
    }
 
@@ -2223,7 +2230,6 @@ void SongCanvas::CutSelectedRange()
       return;
 
    SongCanvasNote* clip = mCutClip;
-   mCanvas->SelectElement(clip); //This was a cut, so undo the selection change made when pressing.
    const double start = clip->GetStart();
    const double end = clip->GetEnd();
    const double shortest = 1.0 / 64 / GetCanvasLengthInMeasures();
