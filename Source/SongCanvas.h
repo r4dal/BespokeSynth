@@ -54,6 +54,8 @@
 
 class SongCanvasMixer;
 class SongCanvasNote;
+class SongCanvasNoteSampler;
+struct SongCanvasCrossfades;
 class SongCanvasRackElement;
 class SongCanvasAudioRackElement;
 class SongCanvas : public IAudioSource,
@@ -88,7 +90,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 12; }
+   int GetModuleSaveStateRev() const override { return 16; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -127,10 +129,14 @@ public:
    bool IsLayerActive(int layerId) const { return layerId >= 0 && layerId < static_cast<int>(seqLayers.size()) && seqLayers[layerId].enabled; }
    bool IsCanvasElementActive(SongCanvasNote* element) const;
    void CanvasElementClicked(CanvasElement* element) override;
+   bool CanvasPressed(Canvas* canvas, float x, float y) override;
    bool CanvasElementRightClicked(CanvasElement* element, float x, float y) override;
    float GetCanvasLengthInMeasures() const { return mCanvas->GetLength(); }
    void MarkCanvasDirty() { mPartCanvasDirty = true; }
    int GetLoadingRev() const { return mLoadingRev; }
+   bool ShowsFadeHandles(const SongCanvasNote* note) const;
+   //The overlaps of a sampler clip with others on its layer, which fade into one another.
+   void GetCrossfades(const SongCanvasNoteSampler* clip, SongCanvasCrossfades& cross) const;
 
    //Timeline playback
    std::recursive_mutex& GetAudioStateMutex() const { return mAudioStateMutex; }
@@ -416,6 +422,30 @@ private:
    int GetLayerAt(float y) const; //Closest layer to a height within the module.
    int GetGrabbableLayerAt(float x, float y) const; //The layer that pressing here would drag, or -1.
    void DrawLayerDragging();
+   //Changing the fades of a sampler clip: the handles in its top corners set their length,
+   //and the round ones on each fade can be moved to bend its curve. A crossfade has one round handle.
+   enum class FadeHandle
+   {
+      Length,
+      Shape,
+      Crossfade
+   };
+   SongCanvasNoteSampler* GetFadeHandleAt(float x, float y, bool& isFadeIn, FadeHandle& handle) const;
+   void DragFadeHandle(float x, float y);
+   SongCanvasNoteSampler* mFadeDragClip{ nullptr };
+   bool mDraggingFadeIn{ true };
+   FadeHandle mDraggingFadeHandle{ FadeHandle::Length };
+   //Removing part of a selected clip by dragging across it while holding Ctrl (Command on macOS).
+   static bool IsCutModifierHeld() { return GetKeyModifiers() == kModifier_Command; }
+   bool IsOnResizeEdge(float x, float y) const; //Whether the canvas would resize a selected clip from here.
+   SongCanvasNote* GetClipAt(float x, float y) const;
+   double GetCanvasPositionAt(float x) const; //From 0 to 1 along the canvas.
+   bool GetCutRange(double& from, double& to) const; //The part of the clip that is selected, snapped to the grid.
+   void CutSelectedRange();
+   void DrawCutSelection();
+   SongCanvasNote* mCutClip{ nullptr };
+   float mCutPressX{ 0 };
+   float mCutDragX{ 0 };
    int mDraggedLayer{ -1 };
    int mLayerDropIndex{ -1 };
    int mHoveredLayer{ -1 };

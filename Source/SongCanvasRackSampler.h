@@ -41,8 +41,10 @@ public:
    void SongCanvasOptionsUpdated() override;
    bool TestIntercepts(float x, float y, bool right) override;
    void FilesDropped(std::vector<std::string> files, int x, int y) override;
+   void DrawFades(SongCanvasNoteSampler* clip, ofRectangle rect);
    void SampleDropped(int x, int y, Sample* sample) override;
    bool CanDropSample() const override { return true; }
+   bool CanBeHeard() const { return mSample != nullptr && IsRackEnabled(); }
 
    int GetModuleSaveStateRev() const override { return 1; };
 
@@ -123,6 +125,7 @@ private:
       double mStep{ 1 };
       double mOffset{ 0 }; //Difference from the playhead position, introduced by tempo changes.
       float mGain{ 0 };
+      float mFade{ 1 }; //Level of the clip's fades. Kept once released.
       ::ADSR mEnvelope;
    };
    static constexpr int kMaxClipStreams = 32;
@@ -169,6 +172,20 @@ private:
    const float mSampleDisplayNameWidthDefault{ 55 };
 };
 
+//Where a sampler clip overlaps others on its layer.
+struct SongCanvasCrossfades
+{
+   double mIn{ 0 }; //Length of the overlap at the start of the clip, in measures. 0 if none.
+   double mOut{ 0 }; //And at its end.
+   //The point where the two curves of each crossfade cross, see SongCanvasNoteSampler::mCrossPoint.
+   double mInPoint{ .5 };
+   double mInShape{ 0 };
+   double mOutPoint{ .5 };
+   double mOutShape{ 0 };
+   SongCanvasNoteSampler* mInClip{ nullptr }; //The clip faded out of at the start.
+   SongCanvasNoteSampler* mOutClip{ nullptr }; //The clip faded into at the end, which holds that crossfade's point.
+};
+
 class SongCanvasNoteSampler : public SongCanvasNote
 {
 public:
@@ -183,4 +200,34 @@ public:
    int mPitch{ 48 };
    double mTrimStart{ 0 }; //Seconds of the file skipped before the clip starts.
    double mDuration{ -1 }; //Length of the clip in seconds of playback. Negative until a sample is available.
+
+   //Fades at both ends of the clip, in seconds of playback.
+   double mFadeIn{ 0 };
+   double mFadeOut{ 0 };
+   //The curve of each fade passes through one point: how far from the silent end it is, and the level there.
+   //Both run from 0 to 1, and equal values give a straight line.
+   double mFadeInPoint{ .5 };
+   double mFadeInShape{ .5 };
+   double mFadeOutPoint{ .5 };
+   double mFadeOutShape{ .5 };
+   static constexpr double kMinFadePoint = .08;
+   static constexpr double kMaxFadePoint = .92;
+   static constexpr float kMinWidthForShape = 16; //Narrower fades have no handle to bend them.
+   //The level of a fade curve, from 0 to 1, for how far through the fade it is.
+   static double ShapeFade(double progress, double point, double shape);
+   //Overlapping clips fade into one another. Their two curves cross at a point which can be moved: how far
+   //through the overlap, and at what level. It belongs to the clip that starts later.
+   //The default keeps the combined loudness steady.
+   static constexpr double kDefaultCrossShape = .7071;
+   double mCrossPoint{ .5 };
+   double mCrossShape{ kDefaultCrossShape };
+   //The level of one side of a crossfade, for how far it is from its silent end.
+   static double CrossfadeCurve(double progress, double point, double shape);
+   static constexpr float kMinWidthForFades = 24; //Narrower clips have no fade handles.
+   static constexpr float kFadeHandleSize = 6;
+   //The fades as applied: they can't overlap, or be longer than a clip that has since been shortened.
+   void GetFades(double clipSeconds, double& fadeIn, double& fadeOut) const;
+   //From 0 to 1, for a position in seconds from the start of the clip.
+   //A crossfade replaces the clip's own fade at that end. Its lengths are given in seconds here.
+   float GetFadeLevel(double position, double clipSeconds, const SongCanvasCrossfades& cross) const;
 };

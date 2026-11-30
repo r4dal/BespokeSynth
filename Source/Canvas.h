@@ -47,6 +47,8 @@ public:
    virtual void CanvasUpdated(Canvas* canvas) = 0;
    virtual void ElementRemoved(CanvasElement* element) {}
    virtual void CanvasElementClicked(CanvasElement* element) {}
+   //A left click on the canvas, before it acts on it. x and y are local to the canvas. Return true to take the click over.
+   virtual bool CanvasPressed(Canvas* canvas, float x, float y) { return false; }
    //x and y are relative to the canvas. Return true if handled, which stops the click there.
    virtual bool CanvasElementRightClicked(CanvasElement* element, float x, float y) { return false; }
    virtual void CanvasElementAdditionSuppressed(float posX, float posY){};
