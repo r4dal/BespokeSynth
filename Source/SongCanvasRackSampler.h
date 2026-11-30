@@ -44,6 +44,7 @@ public:
    void DrawFades(SongCanvasNoteSampler* clip, ofRectangle rect);
    void SampleDropped(int x, int y, Sample* sample) override;
    bool CanDropSample() const override { return true; }
+   bool CanBeHeard() const { return mSample != nullptr && IsRackEnabled(); }
 
    int GetModuleSaveStateRev() const override { return 1; };
 
@@ -189,18 +190,24 @@ public:
    //Fades at both ends of the clip, in seconds of playback.
    double mFadeIn{ 0 };
    double mFadeOut{ 0 };
-   //The curve of each fade, as its level halfway through. .5 is a straight line.
+   //The curve of each fade passes through one point: how far from the silent end it is, and the level there.
+   //Both run from 0 to 1, and equal values give a straight line.
+   double mFadeInPoint{ .5 };
    double mFadeInShape{ .5 };
+   double mFadeOutPoint{ .5 };
    double mFadeOutShape{ .5 };
-   static constexpr double kMinFadeShape = .08;
-   static constexpr double kMaxFadeShape = .92;
+   static constexpr double kMinFadePoint = .08;
+   static constexpr double kMaxFadePoint = .92;
    static constexpr float kMinWidthForShape = 16; //Narrower fades have no handle to bend them.
    //The level of a fade curve, from 0 to 1, for how far through the fade it is.
-   static double ShapeFade(double progress, double shape);
+   static double ShapeFade(double progress, double point, double shape);
+   //Overlapping clips fade into one another. This curve keeps the combined loudness steady.
+   static double CrossfadeCurve(double progress);
    static constexpr float kMinWidthForFades = 24; //Narrower clips have no fade handles.
    static constexpr float kFadeHandleSize = 6;
    //The fades as applied: they can't overlap, or be longer than a clip that has since been shortened.
    void GetFades(double clipSeconds, double& fadeIn, double& fadeOut) const;
    //From 0 to 1, for a position in seconds from the start of the clip.
-   float GetFadeLevel(double position, double clipSeconds) const;
+   //A crossfade, where longer than 0, replaces the clip's own fade at that end.
+   float GetFadeLevel(double position, double clipSeconds, double crossIn, double crossOut) const;
 };
