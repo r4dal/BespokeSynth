@@ -182,6 +182,7 @@ struct SongCanvasCrossfades
    double mInShape{ 0 };
    double mOutPoint{ .5 };
    double mOutShape{ 0 };
+   SongCanvasNoteSampler* mInClip{ nullptr }; //The clip faded out of at the start.
    SongCanvasNoteSampler* mOutClip{ nullptr }; //The clip faded into at the end, which holds that crossfade's point.
 };
 

@@ -1038,7 +1038,8 @@ void SongCanvasRackSampler::DrawFades(SongCanvasNoteSampler* clip, ofRectangle r
       ofSetColor(0, 0, 0);
       ofCircle(x, y, radius);
    };
-   if (cross.mIn > 0 && hovered)
+   //Either clip of the pair shows it, as one of them may cover the other's drawing.
+   if (cross.mIn > 0 && (hovered || mSongCanvas->ShowsFadeHandles(cross.mInClip)))
       drawCrossHandle(left, left + crossInWidth, cross.mInPoint, cross.mInShape);
    if (cross.mOut > 0 && (hovered || mSongCanvas->ShowsFadeHandles(cross.mOutClip)))
       drawCrossHandle(right - crossOutWidth, right, cross.mOutPoint, cross.mOutShape);

@@ -1979,7 +1979,14 @@ void SongCanvas::GetCrossfades(const SongCanvasNoteSampler* clip, SongCanvasCros
       const double otherStart = note->GetStart();
       const double otherEnd = note->GetEnd();
       if (otherStart < start - kTolerance && otherEnd > start + kTolerance && otherEnd < end - kTolerance)
-         cross.mIn = std::max(cross.mIn, (otherEnd - start) * GetCanvasLengthInMeasures());
+      {
+         const double length = (otherEnd - start) * GetCanvasLengthInMeasures();
+         if (length > cross.mIn)
+         {
+            cross.mIn = length;
+            cross.mInClip = other;
+         }
+      }
       if (otherStart > start + kTolerance && otherStart < end - kTolerance && otherEnd > end + kTolerance)
       {
          const double length = (end - otherStart) * GetCanvasLengthInMeasures();
