@@ -255,6 +255,8 @@ void SongCanvasRackSampler::SetSample(Sample* sample)
             clip->mDuration = -1;
             clip->mFadeIn = 0;
             clip->mFadeOut = 0;
+            clip->mFadeInShape = .5;
+            clip->mFadeOutShape = .5;
             ApplyClipLength(clip);
          }
          mSongCanvas->MarkCanvasDirty();
@@ -948,24 +950,36 @@ void SongCanvasRackSampler::DrawFades(SongCanvasNoteSampler* clip, ofRectangle r
    ofPushStyle();
    ofClipWindow(rect.x, rect.y, rect.width, rect.height, true);
 
-   auto drawFade = [&](float cornerX, float fadeX)
+   //A fade runs from silence at its corner of the clip to full level at its handle.
+   auto drawFade = [&](float cornerX, float fadeX, double shape)
    {
+      const int kSegments = 24;
+      auto addCurve = [&]()
+      {
+         for (int i = 0; i <= kSegments; ++i)
+         {
+            const float progress = float(i) / kSegments;
+            ofVertex(ofLerp(cornerX, fadeX, progress), ofLerp(bottom, top, SongCanvasNoteSampler::ShapeFade(progress, shape)));
+         }
+      };
       ofFill();
       ofSetColor(0, 0, 0, 110);
       ofBeginShape();
       ofVertex(cornerX, top);
-      ofVertex(fadeX, top);
-      ofVertex(cornerX, bottom);
+      addCurve();
       ofVertex(cornerX, top);
       ofEndShape();
+      ofNoFill();
       ofSetColor(255, 255, 255, 220);
       ofSetLineWidth(1);
-      ofLine(cornerX, bottom, fadeX, top);
+      ofBeginShape();
+      addCurve();
+      ofEndShape();
    };
    if (fadeIn > 0)
-      drawFade(left, fadeInX);
+      drawFade(left, fadeInX, clip->mFadeInShape);
    if (fadeOut > 0)
-      drawFade(right, fadeOutX);
+      drawFade(right, fadeOutX, clip->mFadeOutShape);
 
    if (width >= SongCanvasNoteSampler::kMinWidthForFades && mSongCanvas->ShowsFadeHandles(clip))
    {
@@ -980,6 +994,23 @@ void SongCanvasRackSampler::DrawFades(SongCanvasNoteSampler* clip, ofRectangle r
          ofSetColor(0, 0, 0);
          ofRect(handleX, top, size, size, 1);
       }
+
+      //Round handles in the middle of each fade bend its curve.
+      auto drawShapeHandle = [&](float cornerX, float fadeX, double shape)
+      {
+         if (std::abs(fadeX - cornerX) < SongCanvasNoteSampler::kMinWidthForShape)
+            return;
+         const float x = (cornerX + fadeX) / 2;
+         const float y = ofLerp(bottom, top, shape);
+         ofFill();
+         ofSetColor(255, 255, 255);
+         ofCircle(x, y, size / 2);
+         ofNoFill();
+         ofSetColor(0, 0, 0);
+         ofCircle(x, y, size / 2);
+      };
+      drawShapeHandle(left, fadeInX, clip->mFadeInShape);
+      drawShapeHandle(right, fadeOutX, clip->mFadeOutShape);
    }
 
    ofPopStyle();
@@ -1295,6 +1326,8 @@ void SongCanvasNoteSampler::SaveState(FileStreamOut& out)
    out << mDuration;
    out << mFadeIn;
    out << mFadeOut;
+   out << mFadeInShape;
+   out << mFadeOutShape;
 }
 void SongCanvasNoteSampler::LoadState(FileStreamIn& in)
 {
@@ -1316,11 +1349,26 @@ void SongCanvasNoteSampler::LoadState(FileStreamIn& in)
       in >> mFadeIn;
       in >> mFadeOut;
    }
+   if (GetSongCanvas()->GetLoadingRev() >= 14)
+   {
+      in >> mFadeInShape;
+      in >> mFadeOutShape;
+   }
 }
 void SongCanvasNoteSampler::GetFades(double clipSeconds, double& fadeIn, double& fadeOut) const
 {
    fadeIn = std::clamp(mFadeIn, 0.0, std::max(clipSeconds, 0.0));
    fadeOut = std::clamp(mFadeOut, 0.0, std::max(clipSeconds - fadeIn, 0.0));
+}
+
+double SongCanvasNoteSampler::ShapeFade(double progress, double shape)
+{
+   progress = std::clamp(progress, 0.0, 1.0);
+   //An exponential curve through the halfway level. Unlike a power curve, it never jumps at either end.
+   const double bend = 2 * std::log(1 / std::clamp(shape, kMinFadeShape, kMaxFadeShape) - 1);
+   if (std::abs(bend) < .001)
+      return progress;
+   return std::expm1(bend * progress) / std::expm1(bend);
 }
 
 float SongCanvasNoteSampler::GetFadeLevel(double position, double clipSeconds) const
@@ -1330,9 +1378,9 @@ float SongCanvasNoteSampler::GetFadeLevel(double position, double clipSeconds) c
 
    double level = 1;
    if (fadeIn > 0)
-      level = std::min(level, position / fadeIn);
+      level = std::min(level, ShapeFade(position / fadeIn, mFadeInShape));
    if (fadeOut > 0)
-      level = std::min(level, (clipSeconds - position) / fadeOut);
+      level = std::min(level, ShapeFade((clipSeconds - position) / fadeOut, mFadeOutShape));
    return static_cast<float>(std::clamp(level, 0.0, 1.0));
 }
 
@@ -1348,6 +1396,8 @@ CanvasElement* SongCanvasNoteSampler::CreateDuplicate() const
    element->mDuration = mDuration;
    element->mFadeIn = mFadeIn;
    element->mFadeOut = mFadeOut;
+   element->mFadeInShape = mFadeInShape;
+   element->mFadeOutShape = mFadeOutShape;
    element->mFactoryArgs = mFactoryArgs; //Saved to recreate the same type of clip on load.
    element->SetupBase(GetRackElement());
    return element;

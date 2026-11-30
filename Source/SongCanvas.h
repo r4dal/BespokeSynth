@@ -89,7 +89,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 13; }
+   int GetModuleSaveStateRev() const override { return 14; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -419,11 +419,15 @@ private:
    int GetLayerAt(float y) const; //Closest layer to a height within the module.
    int GetGrabbableLayerAt(float x, float y) const; //The layer that pressing here would drag, or -1.
    void DrawLayerDragging();
-   //Changing the fades of a sampler clip by dragging the handles in its top corners.
-   SongCanvasNoteSampler* GetFadeHandleAt(float x, float y, bool& isFadeIn) const;
-   void DragFadeHandle(float x);
+   //Changing the fades of a sampler clip: the handles in its top corners set their length,
+   //and the ones in the middle of each fade bend its curve.
+   SongCanvasNoteSampler* GetFadeHandleAt(float x, float y, bool& isFadeIn, bool& isShape) const;
+   void DragFadeHandle(float x, float y);
    SongCanvasNoteSampler* mFadeDragClip{ nullptr };
    bool mDraggingFadeIn{ true };
+   bool mDraggingFadeShape{ false };
+   float mFadeDragStartY{ 0 };
+   double mFadeDragStartShape{ .5 };
    //Removing part of a clip by dragging across it while holding Ctrl (Command on macOS).
    static bool IsCutModifierHeld() { return GetKeyModifiers() == kModifier_Command; }
    bool IsOnResizeEdge(float x, float y) const; //Whether the canvas would resize a selected clip from here.

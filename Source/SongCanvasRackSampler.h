@@ -189,6 +189,14 @@ public:
    //Fades at both ends of the clip, in seconds of playback.
    double mFadeIn{ 0 };
    double mFadeOut{ 0 };
+   //The curve of each fade, as its level halfway through. .5 is a straight line.
+   double mFadeInShape{ .5 };
+   double mFadeOutShape{ .5 };
+   static constexpr double kMinFadeShape = .08;
+   static constexpr double kMaxFadeShape = .92;
+   static constexpr float kMinWidthForShape = 16; //Narrower fades have no handle to bend them.
+   //The level of a fade curve, from 0 to 1, for how far through the fade it is.
+   static double ShapeFade(double progress, double shape);
    static constexpr float kMinWidthForFades = 24; //Narrower clips have no fade handles.
    static constexpr float kFadeHandleSize = 6;
    //The fades as applied: they can't overlap, or be longer than a clip that has since been shortened.
