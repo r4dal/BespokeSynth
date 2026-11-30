@@ -83,6 +83,8 @@ public:
    void SetRelative(bool relative) { mRelative = relative; }
    //Slows dragging down the further the cursor is above or below the slider. Disable to always follow the cursor.
    void SetVerticalPrecisionDrag(bool enabled) { mVerticalPrecisionDrag = enabled; }
+   //Disable where quick clicks are normal use, such as a timeline.
+   void SetDoubleClickReset(bool enabled) { mDoubleClickReset = enabled; }
    void SetClamped(bool clamped) { mClamped = clamped; }
    float GetMin() const { return mMin; }
    float GetMax() const { return mMax; }
@@ -216,6 +218,7 @@ private:
    int mLastAdjustedDirection{ 0 };
    ofColor mBaseLineColour{ 255, 0, 0 };
    bool mVerticalPrecisionDrag{ true };
+   bool mDoubleClickReset{ true };
 
    float mLastDisplayedValue{ std::numeric_limits<float>::max() };
 

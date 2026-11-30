@@ -166,7 +166,7 @@ public:
    void PopModalFocusItem();
    IDrawableModule* GetTopModalFocusItem() const;
 
-   void AddTouchListener(ITouchListener* listener); //the most recently added listener gets the first chance to claim a touch
+   void AddTouchListener(ITouchListener* listener);
    void RemoveTouchListener(ITouchListener* listener);
    //these return true if the touch belongs to a listener, and shouldn't be handled any other way
    bool TouchPressed(int touchId, float screenX, float screenY);
@@ -260,6 +260,7 @@ public:
    bool ShouldDimModule(IDrawableModule* module);
    LocationZoomer* GetLocationZoomer() { return &mZoomer; }
    IDrawableModule* GetModuleAtCursor(int offsetX = 0, int offsetY = 0, bool includeSubModules = false);
+   IDrawableModule* GetModuleAtScreenPos(float screenX, float screenY); //the topmost module, including the UI layer
    WelcomeScreen* GetWelcomeScreen() { return mWelcomeScreen; }
 
    void RegisterPatchCable(PatchCable* cable);
@@ -307,7 +308,9 @@ public:
 
    bool IsLoadingState() const { return mIsLoadingState; }
    bool IsLoadingModule() const { return mIsLoadingModule; }
-   bool IsDuplicatingModule() const { return mIsDuplicatingModule; }
+   bool IsDuplicatingModule() const { return !mCurrentlyDuplicatingModules.empty(); }
+   IClickable* FindTargetInDuplicate(const std::string& path) const;
+   bool IsInDuplicate(IClickable* target) const;
    void SetIsLoadingState(bool loading) { mIsLoadingState = loading; }
 
    static std::string GetUserPrefsPath();
@@ -363,9 +366,11 @@ private:
    void ReconnectMidiDevices();
    void DrawConsole();
    void CheckClick(IDrawableModule* clickedModule, float x, float y, bool rightButton);
+   bool IsCableCoveredBy(PatchCable* cable, IDrawableModule* module);
+   ofVec2f ScreenToModuleLocal(IDrawableModule* module, float screenX, float screenY);
    void UpdateUserPrefsLayout();
    void LoadStatePopupImp();
-   IDrawableModule* DuplicateModule(IDrawableModule* module);
+   std::vector<IDrawableModule*> DuplicateModules(const std::vector<IDrawableModule*>& modules);
    void DeleteAllModules();
    void TriggerClapboard();
    void DoAutosave();
@@ -501,7 +506,7 @@ private:
    std::vector<PatchCable*> mPatchCables;
 
    ofMutex mKeyInputMutex;
-   std::vector<std::pair<int, bool> > mQueuedKeyInput;
+   std::vector<std::pair<int, bool>> mQueuedKeyInput;
 
    ofVec2f mMousePos;
    std::string mNextDrawTooltip;
@@ -524,7 +529,7 @@ private:
    ADSRDisplay* mScheduledEnvelopeEditorSpawnDisplay{ nullptr };
 
    bool mIsLoadingModule{ false };
-   bool mIsDuplicatingModule{ false };
+   std::vector<std::pair<std::string, IDrawableModule*>> mCurrentlyDuplicatingModules; //while duplicating: path of each original, and its copy
 
    std::list<IPollable*> mExtraPollers;
 

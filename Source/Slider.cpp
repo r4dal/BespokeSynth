@@ -402,7 +402,7 @@ void FloatSlider::OnClicked(float x, float y, bool right)
       return;
    }
 
-   if (CheckDoubleClick(mLastClickTime, mClickStartPos, x, y))
+   if (mDoubleClickReset && CheckDoubleClick(mLastClickTime, mClickStartPos, x, y))
    {
       ResetToDefault();
       return;
