@@ -423,6 +423,16 @@ private:
    void DragFadeHandle(float x);
    SongCanvasNoteSampler* mFadeDragClip{ nullptr };
    bool mDraggingFadeIn{ true };
+   //Removing part of a clip by dragging across it while holding the cut key.
+   static constexpr int kCutKey = 'c';
+   SongCanvasNote* GetClipAt(float x, float y) const;
+   double GetCanvasPositionAt(float x) const; //From 0 to 1 along the canvas.
+   bool GetCutRange(double& from, double& to) const; //The part of the clip that is selected, snapped to the grid.
+   void CutSelectedRange();
+   void DrawCutSelection();
+   SongCanvasNote* mCutClip{ nullptr };
+   float mCutPressX{ 0 };
+   float mCutDragX{ 0 };
    int mDraggedLayer{ -1 };
    int mLayerDropIndex{ -1 };
    int mHoveredLayer{ -1 };

@@ -728,6 +728,7 @@ void SongCanvas::DrawModule()
       mLayerSettingsButton[i]->Draw();
    }
    DrawLayerDragging();
+   DrawCutSelection();
    //Draw the rack
    if (mFlashRackStartTime > 0)
    {
@@ -1396,6 +1397,15 @@ void SongCanvas::CheckboxUpdated(Checkbox* checkbox, double time)
 }
 void SongCanvas::OnClicked(float x, float y, bool right)
 {
+   //Dragging across a clip with the cut key held removes that part, instead of moving the clip.
+   mCutClip = !right && IsKeyHeld(kCutKey) ? GetClipAt(x, y) : nullptr;
+   if (mCutClip != nullptr)
+   {
+      mCutPressX = x;
+      mCutDragX = x;
+      return;
+   }
+
    //Fade handles sit on top of clips, which would otherwise get dragged.
    mFadeDragClip = right ? nullptr : GetFadeHandleAt(x, y, mDraggingFadeIn);
    if (mFadeDragClip != nullptr)
@@ -1440,6 +1450,8 @@ bool SongCanvas::MouseMoved(float x, float y)
 
    if (mFadeDragClip != nullptr)
       DragFadeHandle(x);
+   if (mCutClip != nullptr)
+      mCutDragX = x;
 
    mHoveredLayer = GetGrabbableLayerAt(x, y);
    if (mDraggedLayer != -1)
@@ -1479,6 +1491,12 @@ void SongCanvas::MouseReleased()
    IDrawableModule::MouseReleased();
    mRackGrid->MouseReleased();
    mFadeDragClip = nullptr;
+   if (mCutClip != nullptr)
+   {
+      if (IsKeyHeld(kCutKey)) //Letting go of the key first cancels.
+         CutSelectedRange();
+      mCutClip = nullptr;
+   }
 
    if (mDraggedLayer != -1)
    {
@@ -1602,6 +1620,8 @@ void SongCanvas::ElementRemoved(CanvasElement* element)
       mClipPitchTarget = nullptr;
    if (mFadeDragClip == sElement)
       mFadeDragClip = nullptr;
+   if (mCutClip == sElement)
+      mCutClip = nullptr;
    mAudioNotes.erase(std::remove(mAudioNotes.begin(), mAudioNotes.end(), sElement), mAudioNotes.end());
    for (auto& chunk : mCanvasChunkList)
       chunk.erase(std::remove(chunk.begin(), chunk.end(), sElement), chunk.end());
@@ -1989,6 +2009,137 @@ void SongCanvas::DragFadeHandle(float x)
       fade = 0;
    mFadeDragClip->mFadeIn = mDraggingFadeIn ? fade : fadeIn;
    mFadeDragClip->mFadeOut = mDraggingFadeIn ? fadeOut : fade;
+}
+
+SongCanvasNote* SongCanvas::GetClipAt(float x, float y) const
+{
+   const auto canvasPos = mCanvas->GetPosition(true);
+   const float canvasX = x - canvasPos.x;
+   const float canvasY = y - canvasPos.y;
+   if (canvasX < 0 || canvasX > mCanvas->GetWidth() || canvasY < 0 || canvasY > mCanvas->GetHeight())
+      return nullptr;
+
+   const auto& elements = mCanvas->GetElements();
+   for (int i = static_cast<int>(elements.size()) - 1; i >= 0; --i) //Topmost first.
+   {
+      if (elements[i]->GetRect(false, false).contains(canvasX, canvasY))
+         return dynamic_cast<SongCanvasNote*>(elements[i]);
+   }
+   return nullptr;
+}
+
+double SongCanvas::GetCanvasPositionAt(float x) const
+{
+   const double visibleMeasures = mCanvas->mViewEnd - mCanvas->mViewStart;
+   const double measure = mCanvas->mViewStart + (x - mCanvas->GetPosition(true).x) / mCanvas->GetWidth() * visibleMeasures;
+   return measure / GetCanvasLengthInMeasures();
+}
+
+bool SongCanvas::GetCutRange(double& from, double& to) const
+{
+   if (mCutClip == nullptr || std::abs(mCutDragX - mCutPressX) <= 3) //A click alone cuts nothing.
+      return false;
+
+   const double a = GetCanvasPositionAt(mCutPressX);
+   const double b = GetCanvasPositionAt(mCutDragX);
+   //Every grid step touched by the drag is selected.
+   const double columns = mCanvas->GetNumCols();
+   const double kTolerance = .001;
+   from = std::floor(std::min(a, b) * columns + kTolerance) / columns;
+   to = std::ceil(std::max(a, b) * columns - kTolerance) / columns;
+   from = std::max<double>(from, mCutClip->GetStart());
+   to = std::min<double>(to, mCutClip->GetEnd());
+   return to > from;
+}
+
+void SongCanvas::CutSelectedRange()
+{
+   ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
+   std::lock_guard lock(mAudioStateMutex);
+   double from, to;
+   if (!GetCutRange(from, to))
+      return;
+
+   SongCanvasNote* clip = mCutClip;
+   const double start = clip->GetStart();
+   const double end = clip->GetEnd();
+   const double shortest = 1.0 / 64 / GetCanvasLengthInMeasures();
+   const bool keepLeft = from - start >= shortest;
+   const bool keepRight = end - to >= shortest;
+   if (!keepLeft && !keepRight)
+   {
+      mCanvas->RemoveElement(clip);
+      CanvasUpdated(mCanvas);
+      return;
+   }
+
+   SongCanvasNote* right = nullptr;
+   if (keepRight)
+   {
+      right = clip;
+      if (keepLeft)
+      {
+         right = dynamic_cast<SongCanvasNote*>(clip->CreateDuplicate());
+         mCanvas->AddElement(right);
+      }
+   }
+
+   //A sampler clip also has to know which audio each part plays.
+   if (auto* sample = dynamic_cast<SongCanvasNoteSampler*>(clip))
+   {
+      const double secondsPerCanvas = GetCanvasLengthInMeasures() * TheTransport->MsPerBar() / 1000;
+      const double trimStart = sample->mTrimStart;
+      double fadeIn, fadeOut;
+      sample->GetFades((end - start) * secondsPerCanvas, fadeIn, fadeOut);
+      if (auto* rightSample = dynamic_cast<SongCanvasNoteSampler*>(right))
+      {
+         if (rightSample->mDuration >= 0)
+         {
+            rightSample->mTrimStart = trimStart + (to - start) * secondsPerCanvas * rightSample->GetPlaybackRate();
+            rightSample->mDuration = (end - to) * secondsPerCanvas;
+         }
+         rightSample->mFadeIn = 0; //The new edge starts without a fade.
+         rightSample->mFadeOut = fadeOut;
+      }
+      if (keepLeft)
+      {
+         if (sample->mDuration >= 0)
+            sample->mDuration = (from - start) * secondsPerCanvas;
+         sample->mFadeIn = fadeIn;
+         sample->mFadeOut = 0;
+      }
+   }
+
+   if (right != nullptr)
+   {
+      right->SetEnd(static_cast<float>(end));
+      right->SetStart(static_cast<float>(to), false);
+   }
+   if (keepLeft)
+      clip->SetEnd(static_cast<float>(from));
+   CanvasUpdated(mCanvas);
+}
+
+void SongCanvas::DrawCutSelection()
+{
+   double from, to;
+   if (!IsKeyHeld(kCutKey) || !GetCutRange(from, to))
+      return;
+
+   const auto canvasPos = mCanvas->GetPosition(true);
+   const double visibleMeasures = mCanvas->mViewEnd - mCanvas->mViewStart;
+   auto toX = [&](double position)
+   {
+      const double x = (position * GetCanvasLengthInMeasures() - mCanvas->mViewStart) / visibleMeasures;
+      return canvasPos.x + static_cast<float>(std::clamp(x, 0.0, 1.0)) * mCanvas->GetWidth();
+   };
+   const ofRectangle rect = mCutClip->GetRect(false, false);
+
+   ofPushStyle();
+   ofFill();
+   ofSetColor(255, 40, 40, 150);
+   ofRect(toX(from), canvasPos.y + rect.y, toX(to) - toX(from), rect.height, 0);
+   ofPopStyle();
 }
 
 double SongCanvas::GetEventTime(double lookAheadTime, double lookAheadPos, double eventPos) const
