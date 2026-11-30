@@ -253,6 +253,8 @@ void SongCanvasRackSampler::SetSample(Sample* sample)
             auto* clip = dynamic_cast<SongCanvasNoteSampler*>(e);
             clip->mTrimStart = 0; //Trimming belonged to the previous sample.
             clip->mDuration = -1;
+            clip->mFadeIn = 0;
+            clip->mFadeOut = 0;
             ApplyClipLength(clip);
          }
          mSongCanvas->MarkCanvasDirty();
@@ -279,6 +281,7 @@ void SongCanvasRackSampler::PlaySample(int notePitch)
    stream->mStep = std::exp2((notePitch - 48) / 12.0) * mSample->GetOriginalSampleRate() * gInvSampleRateMs / 1000;
    stream->mOffset = 0;
    stream->mGain = 1;
+   stream->mFade = 1;
    stream->mUseEnvelope = mADSREnabled;
    if (stream->mUseEnvelope)
    {
@@ -461,6 +464,7 @@ void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
             }
          }
          stream->mStep = step;
+         stream->mFade = clip->GetFadeLevel((measure - start) * secondsPerMeasure, (end - start) * secondsPerMeasure);
       }
 
       for (auto& stream : mStreams)
@@ -525,7 +529,7 @@ void SongCanvasRackSampler::RenderStream(ClipStream& stream, double time, int bu
 
    if (stream.mPos >= 0 && stream.mPos < length - 1)
    {
-      float gain = stream.mGain * volume;
+      float gain = stream.mGain * stream.mFade * volume;
       if (stream.mUseEnvelope)
          gain *= stream.mEnvelope.Value(time);
 
@@ -917,7 +921,69 @@ void SongCanvasRackSampler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
          ofPopStyle();
       }
       ofPopMatrix();
+
+      DrawFades(clip, rect);
    }
+}
+
+void SongCanvasRackSampler::DrawFades(SongCanvasNoteSampler* clip, ofRectangle rect)
+{
+   const float visible = clip->mVisibleEnd - clip->mVisibleStart;
+   const double length = (clip->GetEnd() - clip->GetStart()) * mSongCanvas->GetCanvasLengthInMeasures() * TheTransport->MsPerBar() / 1000;
+   if (visible <= 0 || length <= 0)
+      return;
+
+   //Fades are placed on the whole clip, of which only part may be in view.
+   const float width = rect.width / visible;
+   const float left = rect.x - clip->mVisibleStart * width;
+   const float right = left + width;
+   const float top = rect.y;
+   const float bottom = rect.y + rect.height;
+   double fadeIn, fadeOut;
+   clip->GetFades(length, fadeIn, fadeOut);
+   const float fadeInX = left + fadeIn / length * width;
+   const float fadeOutX = right - fadeOut / length * width;
+
+   ofPushMatrix();
+   ofPushStyle();
+   ofClipWindow(rect.x, rect.y, rect.width, rect.height, true);
+
+   auto drawFade = [&](float cornerX, float fadeX)
+   {
+      ofFill();
+      ofSetColor(0, 0, 0, 110);
+      ofBeginShape();
+      ofVertex(cornerX, top);
+      ofVertex(fadeX, top);
+      ofVertex(cornerX, bottom);
+      ofVertex(cornerX, top);
+      ofEndShape();
+      ofSetColor(255, 255, 255, 220);
+      ofSetLineWidth(1);
+      ofLine(cornerX, bottom, fadeX, top);
+   };
+   if (fadeIn > 0)
+      drawFade(left, fadeInX);
+   if (fadeOut > 0)
+      drawFade(right, fadeOutX);
+
+   if (width >= SongCanvasNoteSampler::kMinWidthForFades && mSongCanvas->ShowsFadeHandles(clip))
+   {
+      const float size = SongCanvasNoteSampler::kFadeHandleSize;
+      for (float x : { fadeInX, fadeOutX })
+      {
+         const float handleX = std::clamp(x, left + size / 2, right - size / 2) - size / 2;
+         ofFill();
+         ofSetColor(255, 255, 255);
+         ofRect(handleX, top, size, size, 1);
+         ofNoFill();
+         ofSetColor(0, 0, 0);
+         ofRect(handleX, top, size, size, 1);
+      }
+   }
+
+   ofPopStyle();
+   ofPopMatrix();
 }
 
 
@@ -1227,6 +1293,8 @@ void SongCanvasNoteSampler::SaveState(FileStreamOut& out)
    out << mPitch;
    out << mTrimStart;
    out << mDuration;
+   out << mFadeIn;
+   out << mFadeOut;
 }
 void SongCanvasNoteSampler::LoadState(FileStreamIn& in)
 {
@@ -1243,7 +1311,31 @@ void SongCanvasNoteSampler::LoadState(FileStreamIn& in)
       mTrimStart = 0;
       mDuration = -1;
    }
+   if (GetSongCanvas()->GetLoadingRev() >= 13)
+   {
+      in >> mFadeIn;
+      in >> mFadeOut;
+   }
 }
+void SongCanvasNoteSampler::GetFades(double clipSeconds, double& fadeIn, double& fadeOut) const
+{
+   fadeIn = std::clamp(mFadeIn, 0.0, std::max(clipSeconds, 0.0));
+   fadeOut = std::clamp(mFadeOut, 0.0, std::max(clipSeconds - fadeIn, 0.0));
+}
+
+float SongCanvasNoteSampler::GetFadeLevel(double position, double clipSeconds) const
+{
+   double fadeIn, fadeOut;
+   GetFades(clipSeconds, fadeIn, fadeOut);
+
+   double level = 1;
+   if (fadeIn > 0)
+      level = std::min(level, position / fadeIn);
+   if (fadeOut > 0)
+      level = std::min(level, (clipSeconds - position) / fadeOut);
+   return static_cast<float>(std::clamp(level, 0.0, 1.0));
+}
+
 CanvasElement* SongCanvasNoteSampler::CreateDuplicate() const
 {
    SongCanvasNoteSampler* element = new SongCanvasNoteSampler(mCanvas);
@@ -1254,6 +1346,8 @@ CanvasElement* SongCanvasNoteSampler::CreateDuplicate() const
    element->mPitch = mPitch;
    element->mTrimStart = mTrimStart;
    element->mDuration = mDuration;
+   element->mFadeIn = mFadeIn;
+   element->mFadeOut = mFadeOut;
    element->SetupBase(GetRackElement());
    return element;
 }

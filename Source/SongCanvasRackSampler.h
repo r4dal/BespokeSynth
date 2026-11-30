@@ -41,6 +41,7 @@ public:
    void SongCanvasOptionsUpdated() override;
    bool TestIntercepts(float x, float y, bool right) override;
    void FilesDropped(std::vector<std::string> files, int x, int y) override;
+   void DrawFades(SongCanvasNoteSampler* clip, ofRectangle rect);
    void SampleDropped(int x, int y, Sample* sample) override;
    bool CanDropSample() const override { return true; }
 
@@ -123,6 +124,7 @@ private:
       double mStep{ 1 };
       double mOffset{ 0 }; //Difference from the playhead position, introduced by tempo changes.
       float mGain{ 0 };
+      float mFade{ 1 }; //Level of the clip's fades. Kept once released.
       ::ADSR mEnvelope;
    };
    static constexpr int kMaxClipStreams = 32;
@@ -183,4 +185,14 @@ public:
    int mPitch{ 48 };
    double mTrimStart{ 0 }; //Seconds of the file skipped before the clip starts.
    double mDuration{ -1 }; //Length of the clip in seconds of playback. Negative until a sample is available.
+
+   //Fades at both ends of the clip, in seconds of playback.
+   double mFadeIn{ 0 };
+   double mFadeOut{ 0 };
+   static constexpr float kMinWidthForFades = 24; //Narrower clips have no fade handles.
+   static constexpr float kFadeHandleSize = 6;
+   //The fades as applied: they can't overlap, or be longer than a clip that has since been shortened.
+   void GetFades(double clipSeconds, double& fadeIn, double& fadeOut) const;
+   //From 0 to 1, for a position in seconds from the start of the clip.
+   float GetFadeLevel(double position, double clipSeconds) const;
 };

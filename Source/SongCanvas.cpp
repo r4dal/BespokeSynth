@@ -1396,6 +1396,11 @@ void SongCanvas::CheckboxUpdated(Checkbox* checkbox, double time)
 }
 void SongCanvas::OnClicked(float x, float y, bool right)
 {
+   //Fade handles sit on top of clips, which would otherwise get dragged.
+   mFadeDragClip = right ? nullptr : GetFadeHandleAt(x, y, mDraggingFadeIn);
+   if (mFadeDragClip != nullptr)
+      return;
+
    IDrawableModule::OnClicked(x, y, right);
 
    const int grabbedLayer = right ? -1 : GetGrabbableLayerAt(x, y);
@@ -1432,6 +1437,9 @@ bool SongCanvas::MouseMoved(float x, float y)
    mMeasureSliderHovered = mMeasureSlider->GetRect(true).contains(x, y);
 
    mRackGrid->MouseMoved(x, y);
+
+   if (mFadeDragClip != nullptr)
+      DragFadeHandle(x);
 
    mHoveredLayer = GetGrabbableLayerAt(x, y);
    if (mDraggedLayer != -1)
@@ -1470,6 +1478,7 @@ void SongCanvas::MouseReleased()
 {
    IDrawableModule::MouseReleased();
    mRackGrid->MouseReleased();
+   mFadeDragClip = nullptr;
 
    if (mDraggedLayer != -1)
    {
@@ -1591,6 +1600,8 @@ void SongCanvas::ElementRemoved(CanvasElement* element)
    SongCanvasNote* sElement = dynamic_cast<SongCanvasNote*>(element);
    if (mClipPitchTarget == sElement)
       mClipPitchTarget = nullptr;
+   if (mFadeDragClip == sElement)
+      mFadeDragClip = nullptr;
    mAudioNotes.erase(std::remove(mAudioNotes.begin(), mAudioNotes.end(), sElement), mAudioNotes.end());
    for (auto& chunk : mCanvasChunkList)
       chunk.erase(std::remove(chunk.begin(), chunk.end(), sElement), chunk.end());
@@ -1909,6 +1920,75 @@ void SongCanvas::OnTransportAdvanced(float amount)
          i--;
       }
    }
+}
+
+bool SongCanvas::ShowsFadeHandles(const SongCanvasNote* note) const
+{
+   if (mFadeDragClip != nullptr)
+      return mFadeDragClip == note;
+   return mCanvas->GetElementHovered() == note;
+}
+
+SongCanvasNoteSampler* SongCanvas::GetFadeHandleAt(float x, float y, bool& isFadeIn) const
+{
+   const auto canvasPos = mCanvas->GetPosition(true);
+   const float canvasX = x - canvasPos.x;
+   const float canvasY = y - canvasPos.y;
+   if (canvasX < 0 || canvasX > mCanvas->GetWidth() || canvasY < 0 || canvasY > mCanvas->GetHeight())
+      return nullptr;
+
+   const auto& elements = mCanvas->GetElements();
+   for (int i = static_cast<int>(elements.size()) - 1; i >= 0; --i) //Topmost first.
+   {
+      const ofRectangle rect = elements[i]->GetRect(false, false);
+      if (!rect.contains(canvasX, canvasY))
+         continue;
+
+      auto* clip = dynamic_cast<SongCanvasNoteSampler*>(elements[i]);
+      if (clip == nullptr || rect.width < SongCanvasNoteSampler::kMinWidthForFades ||
+          canvasY > rect.y + SongCanvasNoteSampler::kFadeHandleSize + 3)
+         return nullptr;
+
+      const double length = (clip->GetEnd() - clip->GetStart()) * GetCanvasLengthInMeasures() * TheTransport->MsPerBar() / 1000;
+      if (length <= 0)
+         return nullptr;
+      double fadeIn, fadeOut;
+      clip->GetFades(length, fadeIn, fadeOut);
+      const float halfSize = SongCanvasNoteSampler::kFadeHandleSize / 2;
+      const float left = rect.x + halfSize;
+      const float right = rect.x + rect.width - halfSize;
+      const float inX = std::clamp<float>(rect.x + fadeIn / length * rect.width, left, right);
+      const float outX = std::clamp<float>(rect.x + rect.width * (1 - fadeOut / length), left, right);
+      const float inDistance = std::abs(canvasX - inX);
+      const float outDistance = std::abs(canvasX - outX);
+      if (MIN(inDistance, outDistance) > halfSize + 2)
+         return nullptr;
+      //Handles can meet in the middle, then the side that was pressed decides.
+      isFadeIn = inDistance == outDistance ? canvasX < inX : inDistance < outDistance;
+      return clip;
+   }
+   return nullptr;
+}
+
+void SongCanvas::DragFadeHandle(float x)
+{
+   std::lock_guard lock(mAudioStateMutex);
+   const double secondsPerMeasure = TheTransport->MsPerBar() / 1000;
+   const double visibleMeasures = mCanvas->mViewEnd - mCanvas->mViewStart;
+   const double measure = mCanvas->mViewStart + (x - mCanvas->GetPosition(true).x) / mCanvas->GetWidth() * visibleMeasures;
+   const double start = mFadeDragClip->GetStart() * GetCanvasLengthInMeasures();
+   const double end = mFadeDragClip->GetEnd() * GetCanvasLengthInMeasures();
+   const double length = (end - start) * secondsPerMeasure;
+   double fadeIn, fadeOut;
+   mFadeDragClip->GetFades(length, fadeIn, fadeOut);
+
+   const double longest = length - (mDraggingFadeIn ? fadeOut : fadeIn);
+   const double dragged = (mDraggingFadeIn ? measure - start : end - measure) * secondsPerMeasure;
+   double fade = std::clamp(dragged, 0.0, std::max(longest, 0.0));
+   if (fade / secondsPerMeasure / visibleMeasures * mCanvas->GetWidth() < 3) //Easy to remove by dragging back to the corner.
+      fade = 0;
+   mFadeDragClip->mFadeIn = mDraggingFadeIn ? fade : fadeIn;
+   mFadeDragClip->mFadeOut = mDraggingFadeIn ? fadeOut : fade;
 }
 
 double SongCanvas::GetEventTime(double lookAheadTime, double lookAheadPos, double eventPos) const

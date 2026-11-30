@@ -54,6 +54,7 @@
 
 class SongCanvasMixer;
 class SongCanvasNote;
+class SongCanvasNoteSampler;
 class SongCanvasRackElement;
 class SongCanvasAudioRackElement;
 class SongCanvas : public IAudioSource,
@@ -88,7 +89,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 12; }
+   int GetModuleSaveStateRev() const override { return 13; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -131,6 +132,7 @@ public:
    float GetCanvasLengthInMeasures() const { return mCanvas->GetLength(); }
    void MarkCanvasDirty() { mPartCanvasDirty = true; }
    int GetLoadingRev() const { return mLoadingRev; }
+   bool ShowsFadeHandles(const SongCanvasNote* note) const;
 
    //Timeline playback
    std::recursive_mutex& GetAudioStateMutex() const { return mAudioStateMutex; }
@@ -416,6 +418,11 @@ private:
    int GetLayerAt(float y) const; //Closest layer to a height within the module.
    int GetGrabbableLayerAt(float x, float y) const; //The layer that pressing here would drag, or -1.
    void DrawLayerDragging();
+   //Changing the fades of a sampler clip by dragging the handles in its top corners.
+   SongCanvasNoteSampler* GetFadeHandleAt(float x, float y, bool& isFadeIn) const;
+   void DragFadeHandle(float x);
+   SongCanvasNoteSampler* mFadeDragClip{ nullptr };
+   bool mDraggingFadeIn{ true };
    int mDraggedLayer{ -1 };
    int mLayerDropIndex{ -1 };
    int mHoveredLayer{ -1 };
