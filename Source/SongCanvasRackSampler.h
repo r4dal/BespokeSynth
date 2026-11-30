@@ -172,6 +172,19 @@ private:
    const float mSampleDisplayNameWidthDefault{ 55 };
 };
 
+//Where a sampler clip overlaps others on its layer.
+struct SongCanvasCrossfades
+{
+   double mIn{ 0 }; //Length of the overlap at the start of the clip, in measures. 0 if none.
+   double mOut{ 0 }; //And at its end.
+   //The point where the two curves of each crossfade cross, see SongCanvasNoteSampler::mCrossPoint.
+   double mInPoint{ .5 };
+   double mInShape{ 0 };
+   double mOutPoint{ .5 };
+   double mOutShape{ 0 };
+   SongCanvasNoteSampler* mOutClip{ nullptr }; //The clip faded into at the end, which holds that crossfade's point.
+};
+
 class SongCanvasNoteSampler : public SongCanvasNote
 {
 public:
@@ -201,13 +214,19 @@ public:
    static constexpr float kMinWidthForShape = 16; //Narrower fades have no handle to bend them.
    //The level of a fade curve, from 0 to 1, for how far through the fade it is.
    static double ShapeFade(double progress, double point, double shape);
-   //Overlapping clips fade into one another. This curve keeps the combined loudness steady.
-   static double CrossfadeCurve(double progress);
+   //Overlapping clips fade into one another. Their two curves cross at a point which can be moved: how far
+   //through the overlap, and at what level. It belongs to the clip that starts later.
+   //The default keeps the combined loudness steady.
+   static constexpr double kDefaultCrossShape = .7071;
+   double mCrossPoint{ .5 };
+   double mCrossShape{ kDefaultCrossShape };
+   //The level of one side of a crossfade, for how far it is from its silent end.
+   static double CrossfadeCurve(double progress, double point, double shape);
    static constexpr float kMinWidthForFades = 24; //Narrower clips have no fade handles.
    static constexpr float kFadeHandleSize = 6;
    //The fades as applied: they can't overlap, or be longer than a clip that has since been shortened.
    void GetFades(double clipSeconds, double& fadeIn, double& fadeOut) const;
    //From 0 to 1, for a position in seconds from the start of the clip.
-   //A crossfade, where longer than 0, replaces the clip's own fade at that end.
-   float GetFadeLevel(double position, double clipSeconds, double crossIn, double crossOut) const;
+   //A crossfade replaces the clip's own fade at that end. Its lengths are given in seconds here.
+   float GetFadeLevel(double position, double clipSeconds, const SongCanvasCrossfades& cross) const;
 };

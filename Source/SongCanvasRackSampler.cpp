@@ -259,6 +259,8 @@ void SongCanvasRackSampler::SetSample(Sample* sample)
             clip->mFadeInShape = .5;
             clip->mFadeOutPoint = .5;
             clip->mFadeOutShape = .5;
+            clip->mCrossPoint = .5;
+            clip->mCrossShape = SongCanvasNoteSampler::kDefaultCrossShape;
             ApplyClipLength(clip);
          }
          mSongCanvas->MarkCanvasDirty();
@@ -382,13 +384,12 @@ void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
       }
    }
 
-   std::array<double, kMaxClipsPerBuffer> crossIn{};
-   std::array<double, kMaxClipsPerBuffer> crossOut{};
+   std::array<SongCanvasCrossfades, kMaxClipsPerBuffer> crossfades;
    for (int c = 0; c < numClips; ++c)
    {
-      mSongCanvas->GetCrossfades(clips[c], crossIn[c], crossOut[c]);
-      crossIn[c] *= secondsPerMeasure;
-      crossOut[c] *= secondsPerMeasure;
+      mSongCanvas->GetCrossfades(clips[c], crossfades[c]);
+      crossfades[c].mIn *= secondsPerMeasure;
+      crossfades[c].mOut *= secondsPerMeasure;
    }
 
    //Release streams whose clip is no longer around.
@@ -477,7 +478,7 @@ void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
             }
          }
          stream->mStep = step;
-         stream->mFade = clip->GetFadeLevel((measure - start) * secondsPerMeasure, (end - start) * secondsPerMeasure, crossIn[c], crossOut[c]);
+         stream->mFade = clip->GetFadeLevel((measure - start) * secondsPerMeasure, (end - start) * secondsPerMeasure, crossfades[c]);
       }
 
       for (auto& stream : mStreams)
@@ -956,11 +957,11 @@ void SongCanvasRackSampler::DrawFades(SongCanvasNoteSampler* clip, ofRectangle r
    clip->GetFades(length, fadeIn, fadeOut);
    const float fadeInX = left + fadeIn / length * width;
    const float fadeOutX = right - fadeOut / length * width;
-   double crossIn, crossOut; //In measures.
-   mSongCanvas->GetCrossfades(clip, crossIn, crossOut);
+   SongCanvasCrossfades cross;
+   mSongCanvas->GetCrossfades(clip, cross);
    const double measures = (clip->GetEnd() - clip->GetStart()) * mSongCanvas->GetCanvasLengthInMeasures();
-   const float crossInWidth = crossIn / measures * width;
-   const float crossOutWidth = crossOut / measures * width;
+   const float crossInWidth = cross.mIn / measures * width;
+   const float crossOutWidth = cross.mOut / measures * width;
 
    ofPushMatrix();
    ofPushStyle();
@@ -993,35 +994,59 @@ void SongCanvasRackSampler::DrawFades(SongCanvasNoteSampler* clip, ofRectangle r
       ofEndShape();
    };
    //The other clip's side of a crossfade is drawn too, as one clip covers the other.
-   auto drawCrossfade = [&](float from, float to)
+   auto drawCrossfade = [&](float from, float to, double point, double shape)
    {
       ofNoFill();
       ofSetColor(255, 255, 255, 220);
       ofSetLineWidth(1);
-      for (const auto& [silentX, fullX] : { std::pair<float, float>(from, to), std::pair<float, float>(to, from) })
+      for (int side = 0; side < 2; ++side) //The incoming clip, then the outgoing one.
       {
+         const float silentX = side == 0 ? from : to;
+         const float fullX = side == 0 ? to : from;
+         const double sidePoint = side == 0 ? point : 1 - point;
          ofBeginShape();
          for (int i = 0; i <= 32; ++i)
          {
             const float progress = i / 32.0f;
-            ofVertex(ofLerp(silentX, fullX, progress), ofLerp(bottom, top, SongCanvasNoteSampler::CrossfadeCurve(progress)));
+            ofVertex(ofLerp(silentX, fullX, progress), ofLerp(bottom, top, SongCanvasNoteSampler::CrossfadeCurve(progress, sidePoint, shape)));
          }
          ofEndShape();
       }
    };
-   if (crossIn > 0)
-      drawCrossfade(left, left + crossInWidth);
+   if (cross.mIn > 0)
+      drawCrossfade(left, left + crossInWidth, cross.mInPoint, cross.mInShape);
    else if (fadeIn > 0)
       drawFade(left, fadeInX, clip->mFadeInPoint, clip->mFadeInShape);
-   if (crossOut > 0)
-      drawCrossfade(right - crossOutWidth, right);
+   if (cross.mOut > 0)
+      drawCrossfade(right - crossOutWidth, right, cross.mOutPoint, cross.mOutShape);
    else if (fadeOut > 0)
       drawFade(right, fadeOutX, clip->mFadeOutPoint, clip->mFadeOutShape);
 
-   if (width >= SongCanvasNoteSampler::kMinWidthForFades && mSongCanvas->ShowsFadeHandles(clip))
+   //A round handle where the curves of a crossfade cross moves that point.
+   const bool hovered = mSongCanvas->ShowsFadeHandles(clip);
+   auto drawCrossHandle = [&](float from, float to, double point, double shape)
+   {
+      if (to - from < SongCanvasNoteSampler::kMinWidthForShape)
+         return;
+      const float x = ofLerp(from, to, point);
+      const float y = ofLerp(bottom, top, shape);
+      const float radius = SongCanvasNoteSampler::kFadeHandleSize / 2;
+      ofFill();
+      ofSetColor(255, 255, 255);
+      ofCircle(x, y, radius);
+      ofNoFill();
+      ofSetColor(0, 0, 0);
+      ofCircle(x, y, radius);
+   };
+   if (cross.mIn > 0 && hovered)
+      drawCrossHandle(left, left + crossInWidth, cross.mInPoint, cross.mInShape);
+   if (cross.mOut > 0 && (hovered || mSongCanvas->ShowsFadeHandles(cross.mOutClip)))
+      drawCrossHandle(right - crossOutWidth, right, cross.mOutPoint, cross.mOutShape);
+
+   if (width >= SongCanvasNoteSampler::kMinWidthForFades && hovered)
    {
       const float size = SongCanvasNoteSampler::kFadeHandleSize;
-      for (const auto& [x, crossfaded] : { std::pair<float, bool>(fadeInX, crossIn > 0), std::pair<float, bool>(fadeOutX, crossOut > 0) })
+      for (const auto& [x, crossfaded] : { std::pair<float, bool>(fadeInX, cross.mIn > 0), std::pair<float, bool>(fadeOutX, cross.mOut > 0) })
       {
          if (crossfaded)
             continue;
@@ -1048,9 +1073,9 @@ void SongCanvasRackSampler::DrawFades(SongCanvasNoteSampler* clip, ofRectangle r
          ofSetColor(0, 0, 0);
          ofCircle(x, y, size / 2);
       };
-      if (crossIn <= 0)
+      if (cross.mIn <= 0)
          drawShapeHandle(left, fadeInX, clip->mFadeInPoint, clip->mFadeInShape);
-      if (crossOut <= 0)
+      if (cross.mOut <= 0)
          drawShapeHandle(right, fadeOutX, clip->mFadeOutPoint, clip->mFadeOutShape);
    }
 
@@ -1371,6 +1396,8 @@ void SongCanvasNoteSampler::SaveState(FileStreamOut& out)
    out << mFadeOutShape;
    out << mFadeInPoint;
    out << mFadeOutPoint;
+   out << mCrossPoint;
+   out << mCrossShape;
 }
 void SongCanvasNoteSampler::LoadState(FileStreamIn& in)
 {
@@ -1401,6 +1428,11 @@ void SongCanvasNoteSampler::LoadState(FileStreamIn& in)
    {
       in >> mFadeInPoint;
       in >> mFadeOutPoint;
+   }
+   if (GetSongCanvas()->GetLoadingRev() >= 16)
+   {
+      in >> mCrossPoint;
+      in >> mCrossShape;
    }
 }
 void SongCanvasNoteSampler::GetFades(double clipSeconds, double& fadeIn, double& fadeOut) const
@@ -1443,23 +1475,26 @@ double SongCanvasNoteSampler::ShapeFade(double progress, double point, double sh
    return std::clamp(level, 0.0, 1.0);
 }
 
-double SongCanvasNoteSampler::CrossfadeCurve(double progress)
+double SongCanvasNoteSampler::CrossfadeCurve(double progress, double point, double shape)
 {
-   return std::sin(std::clamp(progress, 0.0, 1.0) * PI / 2);
+   //Left where it started, this is an exact equal power curve.
+   if (point == .5 && shape == kDefaultCrossShape)
+      return std::sin(std::clamp(progress, 0.0, 1.0) * PI / 2);
+   return ShapeFade(progress, point, shape);
 }
 
-float SongCanvasNoteSampler::GetFadeLevel(double position, double clipSeconds, double crossIn, double crossOut) const
+float SongCanvasNoteSampler::GetFadeLevel(double position, double clipSeconds, const SongCanvasCrossfades& cross) const
 {
    double fadeIn, fadeOut;
    GetFades(clipSeconds, fadeIn, fadeOut);
 
    double level = 1;
-   if (crossIn > 0)
-      level = std::min(level, CrossfadeCurve(position / crossIn));
+   if (cross.mIn > 0)
+      level = std::min(level, CrossfadeCurve(position / cross.mIn, cross.mInPoint, cross.mInShape));
    else if (fadeIn > 0)
       level = std::min(level, ShapeFade(position / fadeIn, mFadeInPoint, mFadeInShape));
-   if (crossOut > 0)
-      level = std::min(level, CrossfadeCurve((clipSeconds - position) / crossOut));
+   if (cross.mOut > 0) //Seen from its silent end, the outgoing side is mirrored.
+      level = std::min(level, CrossfadeCurve((clipSeconds - position) / cross.mOut, 1 - cross.mOutPoint, cross.mOutShape));
    else if (fadeOut > 0)
       level = std::min(level, ShapeFade((clipSeconds - position) / fadeOut, mFadeOutPoint, mFadeOutShape));
    return static_cast<float>(std::clamp(level, 0.0, 1.0));
@@ -1481,6 +1516,8 @@ CanvasElement* SongCanvasNoteSampler::CreateDuplicate() const
    element->mFadeInShape = mFadeInShape;
    element->mFadeOutPoint = mFadeOutPoint;
    element->mFadeOutShape = mFadeOutShape;
+   element->mCrossPoint = mCrossPoint;
+   element->mCrossShape = mCrossShape;
    element->mFactoryArgs = mFactoryArgs; //Saved to recreate the same type of clip on load.
    element->SetupBase(GetRackElement());
    return element;

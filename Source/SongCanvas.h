@@ -55,6 +55,7 @@
 class SongCanvasMixer;
 class SongCanvasNote;
 class SongCanvasNoteSampler;
+struct SongCanvasCrossfades;
 class SongCanvasRackElement;
 class SongCanvasAudioRackElement;
 class SongCanvas : public IAudioSource,
@@ -89,7 +90,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 15; }
+   int GetModuleSaveStateRev() const override { return 16; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -134,8 +135,8 @@ public:
    void MarkCanvasDirty() { mPartCanvasDirty = true; }
    int GetLoadingRev() const { return mLoadingRev; }
    bool ShowsFadeHandles(const SongCanvasNote* note) const;
-   //How far, in measures, each end of a sampler clip overlaps another one on its layer. The two fade into one another.
-   void GetCrossfades(const SongCanvasNoteSampler* clip, double& crossIn, double& crossOut) const;
+   //The overlaps of a sampler clip with others on its layer, which fade into one another.
+   void GetCrossfades(const SongCanvasNoteSampler* clip, SongCanvasCrossfades& cross) const;
 
    //Timeline playback
    std::recursive_mutex& GetAudioStateMutex() const { return mAudioStateMutex; }
@@ -422,12 +423,18 @@ private:
    int GetGrabbableLayerAt(float x, float y) const; //The layer that pressing here would drag, or -1.
    void DrawLayerDragging();
    //Changing the fades of a sampler clip: the handles in its top corners set their length,
-   //and the round ones on each fade can be moved to bend its curve.
-   SongCanvasNoteSampler* GetFadeHandleAt(float x, float y, bool& isFadeIn, bool& isShape) const;
+   //and the round ones on each fade can be moved to bend its curve. A crossfade has one round handle.
+   enum class FadeHandle
+   {
+      Length,
+      Shape,
+      Crossfade
+   };
+   SongCanvasNoteSampler* GetFadeHandleAt(float x, float y, bool& isFadeIn, FadeHandle& handle) const;
    void DragFadeHandle(float x, float y);
    SongCanvasNoteSampler* mFadeDragClip{ nullptr };
    bool mDraggingFadeIn{ true };
-   bool mDraggingFadeShape{ false };
+   FadeHandle mDraggingFadeHandle{ FadeHandle::Length };
    //Removing part of a clip by dragging across it while holding Ctrl (Command on macOS).
    static bool IsCutModifierHeld() { return GetKeyModifiers() == kModifier_Command; }
    bool IsOnResizeEdge(float x, float y) const; //Whether the canvas would resize a selected clip from here.
