@@ -2085,13 +2085,11 @@ void SongCanvas::DrawClipFades(SongCanvasNote* clip, ofRectangle rect)
             ofVertex(ofLerp(cornerX, fadeX, progress), ofLerp(bottom, top, SongCanvasNote::ShapeFade(progress, point, shape)));
          }
       };
+      //The whole zone of the fade is darkened, as a plain rectangle: filling the area above the curve
+      //instead made a shape that flickered where it ran along the curve.
       ofFill();
-      ofSetColor(0, 0, 0, 110);
-      ofBeginShape();
-      ofVertex(cornerX, top);
-      addCurve();
-      ofVertex(cornerX, top);
-      ofEndShape();
+      ofSetColor(0, 0, 0, 90);
+      ofRect(std::min(cornerX, fadeX), top, std::abs(fadeX - cornerX), bottom - top, 0);
       ofNoFill();
       ofSetColor(lineColor, 220);
       ofSetLineWidth(1);
