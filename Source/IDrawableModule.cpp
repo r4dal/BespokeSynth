@@ -1139,6 +1139,10 @@ void IDrawableModule::DrawGlobal(bool parentMinimized)
 {
    for (auto child : GetChildren())
    {
+      //A module inside a container, such as a prefab, is also a child of the module that owns the container.
+      //It draws its own outputs, in the right place. Drawing them from here too would put a second copy elsewhere.
+      if (child->GetOwningContainer() != nullptr)
+         continue;
       child->DrawGlobal(parentMinimized || Minimized());
    }
    if (Push2Control::sDrawingPush2Display)
