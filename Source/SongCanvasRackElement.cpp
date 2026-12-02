@@ -383,18 +383,28 @@ SongCanvasRackEnabler::~SongCanvasRackEnabler()
    RemovePatchCableSource(mEnablerCable);
    RemovePatchCableSource(mFadeCable);
 }
+namespace
+{
+   bool IsSlider(IUIControl* control)
+   {
+      return dynamic_cast<FloatSlider*>(control) != nullptr;
+   }
+}
+
 void SongCanvasRackEnabler::CreateUIControls()
 {
    SongCanvasRackElement::CreateUIControls();
    mEnablerCable = new PatchCableSource(this, kConnectionType_UIControl);
    this->AddPatchCableSource(mEnablerCable);
    mEnablerCable->SetAllowMultipleTargets(true);
-   mEnablerCable->SetTooltip("on/off: what is switched on while a clip plays");
+   mEnablerCable->SetTooltip("on/off: what is switched on while a clip plays", !K(showTargetName));
    mFadeCable = new PatchCableSource(this, kConnectionType_UIControl);
    this->AddPatchCableSource(mFadeCable);
    //A slider that the fades of the clips change, such as a volume. Orange, to tell it from the other output.
    mFadeCable->SetColor(ofColor(255, 160, 40));
-   mFadeCable->SetTooltip("value: faded by the fades of the clips, such as a volume");
+   mFadeCable->SetTooltip("value: faded by the fades of the clips, such as a volume", !K(showTargetName));
+   //Only a slider can be faded.
+   mFadeCable->SetControlFilter(IsSlider);
 }
 
 

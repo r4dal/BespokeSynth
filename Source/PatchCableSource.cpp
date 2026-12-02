@@ -681,7 +681,8 @@ void PatchCableSource::FindValidTargets()
          {
             if (uicontrol->IsShowing() &&
                 (uicontrol->GetShouldSaveState() || dynamic_cast<ClickButton*>(uicontrol) != nullptr) &&
-                uicontrol->CanBeTargetedBy(this))
+                uicontrol->CanBeTargetedBy(this) &&
+                (mControlFilter == nullptr || mControlFilter(uicontrol)))
                mValidTargets.push_back(uicontrol);
          }
          for (auto uigrid : module->GetUIGrids())
