@@ -3267,6 +3267,14 @@ void SongCanvas::SortMixers(int reserveIndex)
 //Runs on the UI thread. Clips are only ever looked up and resized from here, as the UI adds and removes them.
 void SongCanvas::Poll()
 {
+   //The parts take their container from the SongCanvas when they are created. It changes when the SongCanvas is
+   //put in a prefab, and their cable outputs are placed by their container.
+   for (auto* rack : GetAllRackElements())
+   {
+      if (rack->GetOwningContainer() != GetOwningContainer())
+         rack->SetOwningContainer(GetOwningContainer());
+   }
+
    //Every module is loaded by now. Put back values that were saved in the middle of a fade.
    for (auto* enabler : mEnablers)
    {
