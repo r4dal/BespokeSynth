@@ -512,13 +512,18 @@ void SongCanvasRackEnabler::UpdateFade(float level, double time)
    {
       mFadedSlider = slider;
       mFadeRestoreValue = slider->GetValue();
+      mFadeLastValue = mFadeRestoreValue;
    }
+   else if (slider->GetValue() != mFadeLastValue) //Changed by typing, a controller or while paused: the new original.
+      mFadeRestoreValue = slider->GetValue();
    if (slider->IsMouseDown()) //The user is setting the level to fade to.
    {
       mFadeRestoreValue = slider->GetValue();
+      mFadeLastValue = mFadeRestoreValue;
       return;
    }
    slider->SetValue(ofLerp(slider->GetMin(), mFadeRestoreValue, level), time);
+   mFadeLastValue = slider->GetValue();
 }
 void SongCanvasRackEnabler::ReleaseFade(double time)
 {
@@ -526,7 +531,8 @@ void SongCanvasRackEnabler::ReleaseFade(double time)
       return;
    FloatSlider* slider = mFadedSlider;
    mFadedSlider = nullptr;
-   if (!slider->GetModuleParent()->IsDeleted() && !slider->IsMouseDown())
+   //A value that was changed since the last step is the user's, so it is left as it is.
+   if (!slider->GetModuleParent()->IsDeleted() && !slider->IsMouseDown() && slider->GetValue() == mFadeLastValue)
       slider->SetValue(mFadeRestoreValue, time);
 }
 void SongCanvasRackEnabler::PostRepatch(PatchCableSource* cableSource, bool fromUserClick)

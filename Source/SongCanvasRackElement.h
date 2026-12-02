@@ -234,6 +234,7 @@ private:
    PatchCableSource* mFadeCable{ nullptr };
    FloatSlider* mFadedSlider{ nullptr }; //Set while its value is being faded.
    float mFadeRestoreValue{ 0 };
+   float mFadeLastValue{ 0 }; //What the fade last set, to notice when something else changes the value.
    bool mFadePendingRestore{ false };
 };
 
