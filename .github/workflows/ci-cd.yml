@@ -27,21 +27,13 @@ jobs:
     outputs:
       platforms: ${{ steps.platforms.outputs.platforms }}
     steps:
-      # Branch pushes build Windows and Linux. Put [all-builds] in the message of the last pushed commit
-      # to include macOS. main and manual runs always build every platform.
       - name: Choose platforms
         id: platforms
-        env:
-          INCLUDE_MAC: ${{ github.ref == 'refs/heads/main' || github.event_name != 'push' || contains(github.event.head_commit.message, '[all-builds]') }}
         run: |
           set -euo pipefail
-          mac='{"name":"macOS-x64","runner":"macos-15","platform":"macos","artifact_name":"INSTALLER_MAC_NIGHTLY"}'
           windows='{"name":"windows-x64","runner":"windows-2025","platform":"windows","artifact_name":"INSTALLER_WIN_NIGHTLY"}'
           linux='{"name":"linux-x64","runner":"ubuntu-22.04","platform":"linux","artifact_name":"INSTALLER_LIN_NIGHTLY"}'
           platforms="$windows,$linux"
-          if [ "$INCLUDE_MAC" = "true" ]; then
-            platforms="$mac,$platforms"
-          fi
           echo "platforms=[$platforms]" >> "$GITHUB_OUTPUT"
 
   build:
@@ -96,15 +88,6 @@ jobs:
               libusb-1.0.0-dev \
               patchelf
 
-      - name: Install macOS dependencies
-        if: matrix.platform == 'macos'
-        run: |
-          set -e
-          npm install -g appdmg
-          brew install ninja
-          wget https://www.python.org/ftp/python/3.10.0/python-3.10.0post2-macos11.pkg
-          sudo installer -pkg python-3.10.0post2-macos11.pkg -target /
-
       - name: Set up compiler cache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
@@ -149,19 +132,6 @@ jobs:
           done
           echo "VST2_SDK_PATH=$(pwd)/$VST2_SDK_PATH" >> "$GITHUB_ENV"
 
-      - name: Configure macOS build
-        if: matrix.platform == 'macos'
-        run: |
-          set -e
-          cmake -Bbuild \
-            -GNinja \
-            -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' \
-            -DBESPOKE_PYTHON_ROOT='/Library/Frameworks/Python.framework/Versions/3.10' \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DBESPOKE_PORTABLE=True \
-            -DBESPOKE_NIGHTLY=True \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Set up MSVC environment (Windows)
         if: matrix.platform == 'windows'
@@ -202,65 +172,7 @@ jobs:
           set -e
           cmake --build build --config Release --target nightly-package
 
-      # Creating the disk image occasionally fails on the runners, and the build still reports success.
-      - name: Make sure the macOS installer exists
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3; do
-            if compgen -G 'build/nightly/*.dmg' > /dev/null; then
-              exit 0
-            fi
-            echo "::warning::No installer was produced, packaging again (retry $attempt of 3)."
-            hdiutil detach /Volumes/Bespoke -force || true
-            sleep 20
-            cmake --build build --config Release --target nightly-package
-          done
-          if ! compgen -G 'build/nightly/*.dmg' > /dev/null; then
-            echo "::error::The macOS installer could not be created."
-            exit 1
-          fi
 
-      - name: Sign macOS app (ad-hoc)
-        if: matrix.platform == 'macos'
-        run: |
-          set -e
-
-          DMG_PATH=$(find build/nightly -name '*.dmg' | head -1)
-          if [ -z "$DMG_PATH" ]; then
-            echo "No .dmg found in build/nightly."
-            exit 1
-          fi
-          echo "DMG source: $DMG_PATH"
-
-          MOUNT_DIR=$(mktemp -d)
-          hdiutil attach "$DMG_PATH" -mountpoint "$MOUNT_DIR" -nobrowse -quiet
-
-          APP_SRC=$(find "$MOUNT_DIR" -maxdepth 1 -name '*.app' | head -1)
-          if [ -z "$APP_SRC" ]; then
-            echo "No .app found in mounted .dmg."
-            hdiutil detach "$MOUNT_DIR" -quiet
-            exit 1
-          fi
-
-          WORK_DIR=$(mktemp -d)
-          cp -R "$APP_SRC" "$WORK_DIR/"
-          APP_PATH="$WORK_DIR/$(basename "$APP_SRC")"
-
-          hdiutil detach "$MOUNT_DIR" -quiet
-
-          echo "Ad-hoc signature of $APP_PATH"
-          codesign --deep --force --verbose --sign - "$APP_PATH"
-
-          echo "Signature verification"
-          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-
-          rm -f "$DMG_PATH"
-          hdiutil create -volname "BespokeSynth" -srcfolder "$WORK_DIR" \
-            -ov -format UDZO "$DMG_PATH"
-
-          rm -rf "$MOUNT_DIR" "$WORK_DIR"
 
       - name: Package Windows artifact - copy
         if: matrix.platform == 'windows'
@@ -397,10 +309,10 @@ jobs:
           short_hash="$(git rev-parse --short=7 HEAD)"
 
           mkdir -p releases
-          find artifacts -type f \( -name '*.zip' -o -name '*.dmg' -o -name '*.gz' \) -exec cp {} releases/ \;
+          find artifacts -type f \( -name '*.zip' -o -name '*.gz' \) -exec cp {} releases/ \;
 
           shopt -s nullglob
-          for f in releases/*.zip releases/*.dmg releases/*.gz; do
+          for f in releases/*.zip releases/*.gz; do
             ext="${f##*.}"
             if [[ "$f" == *.tar.gz ]]; then
               ext="tar.gz"
