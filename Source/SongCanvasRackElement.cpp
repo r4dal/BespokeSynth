@@ -646,10 +646,12 @@ void SongCanvasRackEnabler::DrawRackGraphics()
 void SongCanvasRackEnabler::OnPostResize()
 {
    SongCanvasRackElement::OnPostResize();
-   //The two outputs sit above one another.
-   const ofVec2f offset(0, 7);
-   mEnablerCable->SetManualPosition(GetOutputPos() - offset);
-   mFadeCable->SetManualPosition(GetOutputPos() + offset);
+   //The two outputs sit side by side: on/off on the left, the value on the right. They stay inside the rack.
+   const float kHalfSpacing = 7;
+   ofVec2f center = GetOutputPos();
+   center.x = std::min(center.x, mWidth - kHalfSpacing - 6);
+   mEnablerCable->SetManualPosition(center - ofVec2f(kHalfSpacing, 0));
+   mFadeCable->SetManualPosition(center + ofVec2f(kHalfSpacing, 0));
 }
 
 void SongCanvasRackEnabler::SetupCanvasPart(SongCanvasNote* element)
