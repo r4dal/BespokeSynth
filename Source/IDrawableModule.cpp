@@ -1126,22 +1126,14 @@ void IDrawableModule::ForcePosition()
       SetPinned(true);
 }
 
-ModuleContainer* IDrawableModule::GetOwningContainerOrParents() const
-{
-   const IDrawableModule* module = this;
-   while (module != nullptr && module->mOwningContainer == nullptr)
-      module = dynamic_cast<const IDrawableModule*>(module->GetParent());
-   return module != nullptr ? module->mOwningContainer : nullptr;
-}
-
 //Draws in global space. Running in all added children.
 void IDrawableModule::DrawGlobal(bool parentMinimized)
 {
    for (auto child : GetChildren())
    {
-      //A module inside a container, such as a prefab, is also a child of the module that owns the container.
-      //It draws its own outputs, in the right place. Drawing them from here too would put a second copy elsewhere.
-      if (child->GetOwningContainer() != nullptr)
+      //A module inside this module's own container, such as in a prefab, is also a child of it, but draws its
+      //own outputs in the right place. Drawing them from here too would put a second copy elsewhere.
+      if (GetContainer() != nullptr && VectorContains(child, GetContainer()->GetModules()))
          continue;
       child->DrawGlobal(parentMinimized || Minimized());
    }

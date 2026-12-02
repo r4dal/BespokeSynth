@@ -252,9 +252,9 @@ void Prefab::DrawModuleUnclipped()
 //static
 Prefab* Prefab::GetOwningPrefab(const IDrawableModule* module)
 {
-   if (module == nullptr || module->GetOwningContainerOrParents() == nullptr)
+   if (module == nullptr || module->GetOwningContainer() == nullptr)
       return nullptr;
-   return dynamic_cast<Prefab*>(module->GetOwningContainerOrParents()->GetOwner());
+   return dynamic_cast<Prefab*>(module->GetOwningContainer()->GetOwner());
 }
 
 bool Prefab::IsInterfaceModule(const IDrawableModule* module) const
