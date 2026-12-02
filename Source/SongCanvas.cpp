@@ -3271,7 +3271,7 @@ void SongCanvas::Poll()
    //put in a prefab, and their cable outputs are placed by their container.
    for (auto* rack : GetAllRackElements())
    {
-      if (rack->GetOwningContainer() != GetOwningContainer())
+      if (rack != nullptr && rack->GetOwningContainer() != GetOwningContainer())
          rack->SetOwningContainer(GetOwningContainer());
    }
 
