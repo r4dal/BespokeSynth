@@ -381,6 +381,7 @@ SongCanvasRackEnabler::SongCanvasRackEnabler(const std::string& partName, SongCa
 SongCanvasRackEnabler::~SongCanvasRackEnabler()
 {
    RemovePatchCableSource(mEnablerCable);
+   RemovePatchCableSource(mFadeCable);
 }
 void SongCanvasRackEnabler::CreateUIControls()
 {
@@ -388,6 +389,8 @@ void SongCanvasRackEnabler::CreateUIControls()
    mEnablerCable = new PatchCableSource(this, kConnectionType_UIControl);
    this->AddPatchCableSource(mEnablerCable);
    mEnablerCable->SetAllowMultipleTargets(true);
+   mFadeCable = new PatchCableSource(this, kConnectionType_UIControl);
+   this->AddPatchCableSource(mFadeCable);
 }
 
 
@@ -461,6 +464,10 @@ void SongCanvasRackEnabler::HandleRightClickDropdown(int optionValue)
 {
    if (optionValue == kInvertOption)
    {
+      //Fades only apply to clips that switch things on.
+      ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
+      std::lock_guard<std::recursive_mutex> lock(mSongCanvas->GetAudioStateMutex());
+      ReleaseFade(gTime);
       mEnablerInverted = !mEnablerInverted;
       ApplyRackColor();
       RefreshCanvasParts();
@@ -479,6 +486,58 @@ std::vector<DropdownListElement> SongCanvasRackEnabler::GetRightClickOptions()
       options.push_back(DropdownListElement{ label, kFirstColorOption + i });
    }
    return options;
+}
+FloatSlider* SongCanvasRackEnabler::GetFadeSlider() const
+{
+   return dynamic_cast<FloatSlider*>(mFadeCable->GetTarget());
+}
+void SongCanvasRackEnabler::ApplyPendingFadeRestore(double time)
+{
+   if (!mFadePendingRestore)
+      return;
+   mFadePendingRestore = false;
+   if (auto* slider = GetFadeSlider())
+      slider->SetValue(mFadeRestoreValue, time);
+}
+void SongCanvasRackEnabler::UpdateFade(float level, double time)
+{
+   ApplyPendingFadeRestore(time);
+   FloatSlider* slider = CanFade() ? GetFadeSlider() : nullptr;
+   if (level >= 1 || slider != mFadedSlider)
+      ReleaseFade(time);
+   if (level >= 1 || slider == nullptr)
+      return;
+
+   if (mFadedSlider == nullptr)
+   {
+      mFadedSlider = slider;
+      mFadeRestoreValue = slider->GetValue();
+   }
+   if (slider->IsMouseDown()) //The user is setting the level to fade to.
+   {
+      mFadeRestoreValue = slider->GetValue();
+      return;
+   }
+   slider->SetValue(ofLerp(slider->GetMin(), mFadeRestoreValue, level), time);
+}
+void SongCanvasRackEnabler::ReleaseFade(double time)
+{
+   if (mFadedSlider == nullptr)
+      return;
+   FloatSlider* slider = mFadedSlider;
+   mFadedSlider = nullptr;
+   if (!slider->GetModuleParent()->IsDeleted() && !slider->IsMouseDown())
+      slider->SetValue(mFadeRestoreValue, time);
+}
+void SongCanvasRackEnabler::PostRepatch(PatchCableSource* cableSource, bool fromUserClick)
+{
+   //Reconnecting the value cable, so put the old one back.
+   if (cableSource != mFadeCable || mFadedSlider == nullptr)
+      return;
+   ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
+   std::lock_guard<std::recursive_mutex> lock(mSongCanvas->GetAudioStateMutex());
+   if (GetFadeSlider() != mFadedSlider)
+      ReleaseFade(gTime);
 }
 int SongCanvasRackEnabler::GetHighlightedRightClickOption() const
 {
@@ -540,6 +599,9 @@ void SongCanvasRackEnabler::SaveState(FileStreamOut& out)
    SongCanvasRackElement::SaveState(out);
    out << mEnablerInverted;
    out << mColorIndex;
+   //Other modules may already be saved in the middle of a fade, so remember what to put back.
+   out << (mFadedSlider != nullptr || mFadePendingRestore);
+   out << mFadeRestoreValue;
 }
 void SongCanvasRackEnabler::LoadState(FileStreamIn& in, int rev)
 {
@@ -548,6 +610,11 @@ void SongCanvasRackEnabler::LoadState(FileStreamIn& in, int rev)
    int colorIndex = -1;
    if (rev >= 2)
       in >> colorIndex;
+   if (rev >= 3)
+   {
+      in >> mFadePendingRestore;
+      in >> mFadeRestoreValue;
+   }
    if (colorIndex >= 0)
       SetColorIndex(colorIndex);
    else
@@ -559,7 +626,10 @@ void SongCanvasRackEnabler::DrawRackGraphics()
 void SongCanvasRackEnabler::OnPostResize()
 {
    SongCanvasRackElement::OnPostResize();
-   mEnablerCable->SetManualPosition(GetOutputPos());
+   //The two outputs sit above one another.
+   const ofVec2f offset(0, 7);
+   mEnablerCable->SetManualPosition(GetOutputPos() - offset);
+   mFadeCable->SetManualPosition(GetOutputPos() + offset);
 }
 
 void SongCanvasRackEnabler::SetupCanvasPart(SongCanvasNote* element)
@@ -582,6 +652,9 @@ void SongCanvasRackEnabler::SetupCanvasPart(SongCanvasNote* element)
 }
 void SongCanvasRackEnabler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRectangle rect)
 {
+   if (CanFade())
+      mSongCanvas->DrawClipFades(element, rect);
+
    if (mEnablerInverted)
    {
       ofRectangle seamRect = rect;

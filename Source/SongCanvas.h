@@ -55,6 +55,7 @@
 class SongCanvasMixer;
 class SongCanvasNote;
 class SongCanvasNoteSampler;
+class SongCanvasRackEnabler;
 struct SongCanvasCrossfades;
 class SongCanvasRackElement;
 class SongCanvasAudioRackElement;
@@ -90,7 +91,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 16; }
+   int GetModuleSaveStateRev() const override { return 17; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -135,6 +136,7 @@ public:
    void MarkCanvasDirty() { mPartCanvasDirty = true; }
    int GetLoadingRev() const { return mLoadingRev; }
    bool ShowsFadeHandles(const SongCanvasNote* note) const;
+   void DrawClipFades(SongCanvasNote* clip, ofRectangle rect); //Draws the fades, handles and crossfades of a clip.
    //The overlaps of a sampler clip with others on its layer, which fade into one another.
    void GetCrossfades(const SongCanvasNoteSampler* clip, SongCanvasCrossfades& cross) const;
 
@@ -430,9 +432,13 @@ private:
       Shape,
       Crossfade
    };
-   SongCanvasNoteSampler* GetFadeHandleAt(float x, float y, bool& isFadeIn, FadeHandle& handle) const;
+   SongCanvasNote* GetFadeHandleAt(float x, float y, bool& isFadeIn, FadeHandle& handle) const;
    void DragFadeHandle(float x, float y);
-   SongCanvasNoteSampler* mFadeDragClip{ nullptr };
+   bool CanClipFade(const SongCanvasNote* clip) const; //Samplers always, enablers when they are connected to a value.
+   double GetFadeUnitsPerMeasure(const SongCanvasNote* clip) const; //Fades are in seconds for samplers, and in measures otherwise.
+   void UpdateFades(double time); //Fades what enablers are connected to.
+   std::vector<SongCanvasRackEnabler*> mEnablers;
+   SongCanvasNote* mFadeDragClip{ nullptr };
    bool mDraggingFadeIn{ true };
    FadeHandle mDraggingFadeHandle{ FadeHandle::Length };
    //Removing part of a selected clip by dragging across it while holding Ctrl (Command on macOS).
