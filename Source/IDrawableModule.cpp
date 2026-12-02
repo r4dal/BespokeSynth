@@ -1126,14 +1126,26 @@ void IDrawableModule::ForcePosition()
       SetPinned(true);
 }
 
+ModuleContainer* IDrawableModule::GetOwningContainerOrParents() const
+{
+   const IDrawableModule* module = this;
+   while (module != nullptr && module->mOwningContainer == nullptr)
+      module = dynamic_cast<const IDrawableModule*>(module->GetParent());
+   return module != nullptr ? module->mOwningContainer : nullptr;
+}
+
 //Draws in global space. Running in all added children.
-void IDrawableModule::DrawGlobal()
+void IDrawableModule::DrawGlobal(bool parentMinimized)
 {
    for (auto child : GetChildren())
    {
-      child->DrawGlobal();
+      child->DrawGlobal(parentMinimized || Minimized());
    }
    if (Push2Control::sDrawingPush2Display)
+      return;
+
+   //The children of a minimized module are hidden with it, including their cable outputs.
+   if (parentMinimized)
       return;
 
    for (auto source : mPatchCableSources)

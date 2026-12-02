@@ -184,8 +184,8 @@ void PatchCableSource::UpdatePosition(bool parentMinimized)
                {
                   if (cable->IsDragging())
                   {
-                     centerOfMass.x += TheSynth->GetMouseX(mOwner->GetOwningContainer());
-                     centerOfMass.y += TheSynth->GetMouseY(mOwner->GetOwningContainer());
+                     centerOfMass.x += TheSynth->GetMouseX(mOwner->GetOwningContainerOrParents());
+                     centerOfMass.y += TheSynth->GetMouseY(mOwner->GetOwningContainerOrParents());
                      ++count;
                   }
                   else if (cable->GetTarget())
@@ -270,10 +270,10 @@ void PatchCableSource::Render()
 
    float cableX = mX;
    float cableY = mY;
-   if (mOwner->GetOwningContainer() != nullptr)
+   if (mOwner->GetOwningContainerOrParents() != nullptr)
    {
-      cableX -= mOwner->GetOwningContainer()->GetOwnerPosition().x;
-      cableY -= mOwner->GetOwningContainer()->GetOwnerPosition().y;
+      cableX -= mOwner->GetOwningContainerOrParents()->GetOwnerPosition().x;
+      cableY -= mOwner->GetOwningContainerOrParents()->GetOwnerPosition().y;
    }
 
    for (int i = 0; i < (int)mPatchCables.size() || i == 0; ++i)
@@ -399,7 +399,7 @@ void PatchCableSource::Render()
          tooltip += ": ";
          tooltip += target->Name();
       }
-      TheSynth->SetNextDrawTooltip(std::move(tooltip), mOwner->GetOwningContainer(), GetPosition() + ofVec2f(15, 8));
+      TheSynth->SetNextDrawTooltip(std::move(tooltip), mOwner->GetOwningContainerOrParents(), GetPosition() + ofVec2f(15, 8));
    }
 }
 
@@ -511,8 +511,8 @@ bool PatchCableSource::MouseMoved(float x, float y)
    if (!mClickable)
       return false;
 
-   x = TheSynth->GetMouseX(mOwner->GetOwningContainer());
-   y = TheSynth->GetMouseY(mOwner->GetOwningContainer());
+   x = TheSynth->GetMouseX(mOwner->GetOwningContainerOrParents());
+   y = TheSynth->GetMouseY(mOwner->GetOwningContainerOrParents());
 
    mHoverIndex = GetHoverIndex(x, y);
 

@@ -169,6 +169,8 @@ public:
    void ComputeSliders(int samplesIn);
    void SetOwningContainer(ModuleContainer* container) { mOwningContainer = container; }
    ModuleContainer* GetOwningContainer() const { return mOwningContainer; }
+   //A child module has no container of its own, so it belongs to the one of its parent.
+   ModuleContainer* GetOwningContainerOrParents() const;
    virtual ModuleContainer* GetContainer() { return nullptr; }
    void SetShouldDrawOutline(bool should) { mShouldDrawOutline = should; }
    virtual ofVec2f GetMinimumDimensions();
@@ -268,7 +270,7 @@ private:
    virtual bool ShouldShowReceiveIndicators() const { return true; }
    virtual bool ShouldForceExactDimensions() const { return false; }
    void ForcePosition();
-   void DrawGlobal();
+   void DrawGlobal(bool parentMinimized = false);
 
    std::vector<IUIControl*> mUIControls;
    std::vector<IDrawableModule*> mChildren;

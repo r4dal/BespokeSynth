@@ -443,8 +443,8 @@ void PatchCable::Render()
 
 bool PatchCable::MouseMoved(float x, float y)
 {
-   x = TheSynth->GetMouseX(GetOwningModule()->GetOwningContainer());
-   y = TheSynth->GetMouseY(GetOwningModule()->GetOwningContainer());
+   x = TheSynth->GetMouseX(GetOwningModule()->GetOwningContainerOrParents());
+   y = TheSynth->GetMouseY(GetOwningModule()->GetOwningContainerOrParents());
 
    mHovered = IsNear(x, y) && gHoveredUIControl == nullptr;
 
@@ -604,8 +604,8 @@ PatchCablePos PatchCable::GetPatchCablePos()
 
    if (mDragging)
    {
-      int mouseX = TheSynth->GetMouseX(GetOwningModule()->GetOwningContainer());
-      int mouseY = TheSynth->GetMouseY(GetOwningModule()->GetOwningContainer());
+      int mouseX = TheSynth->GetMouseX(GetOwningModule()->GetOwningContainerOrParents());
+      int mouseY = TheSynth->GetMouseY(GetOwningModule()->GetOwningContainerOrParents());
       wThat = 0;
       hThat = 0;
       xThat = mouseX;
