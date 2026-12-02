@@ -268,7 +268,7 @@ private:
    virtual bool ShouldShowReceiveIndicators() const { return true; }
    virtual bool ShouldForceExactDimensions() const { return false; }
    void ForcePosition();
-   void DrawGlobal();
+   void DrawGlobal(bool parentMinimized = false);
 
    std::vector<IUIControl*> mUIControls;
    std::vector<IDrawableModule*> mChildren;

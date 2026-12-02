@@ -136,7 +136,7 @@ void ModuleContainer::DrawPatchCables(bool parentMinimized, bool inFront)
    {
       for (auto child : mModules[i]->GetChildren())
       {
-         DrawPatchCablesDeep(child, parentMinimized, inFront);
+         DrawPatchCablesDeep(child, parentMinimized || mModules[i]->Minimized(), inFront);
       }
       mModules[i]->DrawPatchCables(parentMinimized, inFront);
       if (mModules[i]->GetContainer())
@@ -148,7 +148,7 @@ void ModuleContainer::DrawPatchCablesDeep(IDrawableModule* module, bool parentMi
 {
    for (auto child : module->GetChildren())
    {
-      DrawPatchCablesDeep(child, parentMinimized, inFront);
+      DrawPatchCablesDeep(child, parentMinimized || module->Minimized(), inFront);
    }
    module->DrawPatchCables(parentMinimized, inFront);
    if (module->GetContainer())

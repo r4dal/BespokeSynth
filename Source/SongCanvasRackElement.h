@@ -12,6 +12,7 @@ class SongCanvasNote;
 class SongCanvasMixer;
 class SongCanvasRackSampler;
 class PatchCableSource;
+class FloatSlider;
 
 class SongCanvasRackFactory : public FlowGridElementFactory
 {
@@ -202,7 +203,17 @@ public:
    std::vector<DropdownListElement> GetRightClickOptions() override;
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
-   int GetModuleSaveStateRev() const override { return 2; }
+   int GetModuleSaveStateRev() const override { return 3; }
+   void PostRepatch(PatchCableSource* cableSource, bool fromUserClick) override;
+
+   //The optional second cable goes to a value, such as a volume, that the fades of the clips change.
+   //While a clip is fading, the value is ramped, and afterwards it is put back to where it was.
+   //Callers hold the audio state mutex.
+   bool CanFade() const { return !mEnablerInverted && GetFadeSlider() != nullptr; }
+   void UpdateFade(float level, double time); //From 0 to 1, where 1 leaves the value alone.
+   void ReleaseFade(double time);
+   bool HasPendingFadeRestore() const { return mFadePendingRestore; }
+   void ApplyPendingFadeRestore(double time); //For a patch saved in the middle of a fade.
 
    static constexpr int kNumColors = 15;
    void SetColorIndex(int index);
@@ -216,8 +227,15 @@ private:
    void RefreshCanvasParts();
    ofColor GetPaletteColor() const;
 
+   FloatSlider* GetFadeSlider() const;
+
    PatchCableSource* mEnablerCable;
    int mColorIndex{ -1 };
+   PatchCableSource* mFadeCable{ nullptr };
+   FloatSlider* mFadedSlider{ nullptr }; //Set while its value is being faded.
+   float mFadeRestoreValue{ 0 };
+   float mFadeLastValue{ 0 }; //What the fade last set, to notice when something else changes the value.
+   bool mFadePendingRestore{ false };
 };
 
 /////////////

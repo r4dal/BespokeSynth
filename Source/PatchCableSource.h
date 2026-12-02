@@ -132,6 +132,8 @@ public:
    void AddTypeFilter(std::string type) { mTypeFilter.push_back(type); }
    void ClearTypeFilter() { mTypeFilter.clear(); }
    void SetPredicateFilter(bool (*predicate)(IClickable*)) { mFilterPredicate = predicate; }
+   //limits which UI controls this can target, for the sources of kinds that target them
+   void SetControlFilter(bool (*predicate)(IUIControl*)) { mControlFilter = predicate; }
    void SetManualSide(Side side) { mManualSide = side; }
    void SetClickable(bool clickable) { mClickable = clickable; }
    //shown when hovering over the source. if showTargetName, the target's name is appended
@@ -236,4 +238,5 @@ private:
    IDrawableModule* mLastSeenAutopatchableModule{ nullptr };
 
    bool (*mFilterPredicate)(IClickable*){ nullptr };
+   bool (*mControlFilter)(IUIControl*){ nullptr };
 };

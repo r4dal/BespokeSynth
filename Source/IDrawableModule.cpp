@@ -1127,13 +1127,21 @@ void IDrawableModule::ForcePosition()
 }
 
 //Draws in global space. Running in all added children.
-void IDrawableModule::DrawGlobal()
+void IDrawableModule::DrawGlobal(bool parentMinimized)
 {
    for (auto child : GetChildren())
    {
-      child->DrawGlobal();
+      //A module inside this module's own container, such as in a prefab, is also a child of it, but draws its
+      //own outputs in the right place. Drawing them from here too would put a second copy elsewhere.
+      if (GetContainer() != nullptr && VectorContains(child, GetContainer()->GetModules()))
+         continue;
+      child->DrawGlobal(parentMinimized || Minimized());
    }
    if (Push2Control::sDrawingPush2Display)
+      return;
+
+   //The children of a minimized module are hidden with it, including their cable outputs.
+   if (parentMinimized)
       return;
 
    for (auto source : mPatchCableSources)

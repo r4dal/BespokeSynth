@@ -51,6 +51,12 @@ CanvasElement* SongCanvasNote::CreateDuplicate() const
    element->mOffset = mOffset;
    element->mLength = mLength;
    element->mFactoryArgs = mFactoryArgs;
+   element->mFadeIn = mFadeIn;
+   element->mFadeOut = mFadeOut;
+   element->mFadeInPoint = mFadeInPoint;
+   element->mFadeInShape = mFadeInShape;
+   element->mFadeOutPoint = mFadeOutPoint;
+   element->mFadeOutShape = mFadeOutShape;
    element->SetupBase(mRackPart);
    return element;
 }
@@ -215,7 +221,86 @@ void SongCanvasNote::LateDraw() const
    ofPopStyle();
 }
 
+void SongCanvasNote::GetFades(double clipLength, double& fadeIn, double& fadeOut) const
+{
+   fadeIn = std::clamp(mFadeIn, 0.0, std::max(clipLength, 0.0));
+   fadeOut = std::clamp(mFadeOut, 0.0, std::max(clipLength - fadeIn, 0.0));
+}
+
+double SongCanvasNote::ShapeFade(double progress, double point, double shape)
+{
+   progress = std::clamp(progress, 0.0, 1.0);
+   point = std::clamp(point, kMinFadePoint, kMaxFadePoint);
+   shape = std::clamp(shape, 0.0, 1.0);
+
+   //A smooth curve through (0, 0), the chosen point and (1, 1) that only ever rises (monotone cubic).
+   const double width0 = point;
+   const double width1 = 1 - point;
+   const double rise0 = shape / width0;
+   const double rise1 = (1 - shape) / width1;
+   const double weight0 = 2 * width1 + width0;
+   const double weight1 = width1 + 2 * width0;
+   //With the level at the very bottom or top, one side is flat: it stays at exactly 0, or exactly 1.
+   const double middle = (rise0 <= 0 || rise1 <= 0) ? 0 : (weight0 + weight1) / (weight0 / rise0 + weight1 / rise1);
+   auto endSlope = [](double nearWidth, double farWidth, double nearRise, double farRise)
+   {
+      const double slope = ((2 * nearWidth + farWidth) * nearRise - nearWidth * farRise) / (nearWidth + farWidth);
+      return std::clamp(slope, 0.0, 3 * nearRise);
+   };
+
+   const bool first = progress < point;
+   const double width = first ? width0 : width1;
+   const double from = first ? 0 : shape;
+   const double to = first ? shape : 1;
+   const double fromSlope = first ? endSlope(width0, width1, rise0, rise1) : middle;
+   const double toSlope = first ? middle : endSlope(width1, width0, rise1, rise0);
+   const double t = (progress - (first ? 0 : point)) / width;
+   const double t2 = t * t;
+   const double t3 = t2 * t;
+   const double level = (2 * t3 - 3 * t2 + 1) * from + (t3 - 2 * t2 + t) * width * fromSlope +
+                        (-2 * t3 + 3 * t2) * to + (t3 - t2) * width * toSlope;
+   return std::clamp(level, 0.0, 1.0);
+}
+
+float SongCanvasNote::GetBasicFadeLevel(double position, double clipLength) const
+{
+   double fadeIn, fadeOut;
+   GetFades(clipLength, fadeIn, fadeOut);
+
+   double level = 1;
+   if (fadeIn > 0)
+      level = std::min(level, ShapeFade(position / fadeIn, mFadeInPoint, mFadeInShape));
+   if (fadeOut > 0)
+      level = std::min(level, ShapeFade((clipLength - position) / fadeOut, mFadeOutPoint, mFadeOutShape));
+   return static_cast<float>(level);
+}
+
 void SongCanvasNote::SaveState(FileStreamOut& out)
+{
+   SaveBaseState(out);
+   out << mFadeIn;
+   out << mFadeOut;
+   out << mFadeInPoint;
+   out << mFadeInShape;
+   out << mFadeOutPoint;
+   out << mFadeOutShape;
+}
+
+void SongCanvasNote::LoadState(FileStreamIn& in)
+{
+   LoadBaseState(in);
+   if (mSongCanvas->GetLoadingRev() >= 17)
+   {
+      in >> mFadeIn;
+      in >> mFadeOut;
+      in >> mFadeInPoint;
+      in >> mFadeInShape;
+      in >> mFadeOutPoint;
+      in >> mFadeOutShape;
+   }
+}
+
+void SongCanvasNote::SaveBaseState(FileStreamOut& out)
 {
    out << mRow;
    out << mCol;
@@ -225,7 +310,7 @@ void SongCanvasNote::SaveState(FileStreamOut& out)
    out << mRackParentID;
 }
 
-void SongCanvasNote::LoadState(FileStreamIn& in)
+void SongCanvasNote::LoadBaseState(FileStreamIn& in)
 {
    in >> mRow;
    in >> mCol;
