@@ -37,6 +37,7 @@ public:
 
    ofColor mCurrentColor;
    ofColor mCurrentColorGrad;
+   bool mDarkText{ false }; //For clips too light to carry white text.
 
    //Fades at both ends of the clip, for clips that fade a sound or a value. Their length is in seconds for sampler
    //clips, whose audio has a fixed length, and in measures for the others.
@@ -78,8 +79,6 @@ private:
    int mIndex{ 0 };
    int mRackParentID;
    bool mAllowResizing{ true };
-
-   bool mDarkText{ false }; //For clips too light to carry white text.
    float mRenderActivateHighlight{ 0.0f };
    float mPlayGlow{ 0.0f }; //How lit the clip is, between 0 and 1.
    double mGlobalTimeActivated{ 0 };
