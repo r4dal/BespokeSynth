@@ -219,7 +219,8 @@ public:
    static constexpr int kNumColors = 15;
    void SetColorIndex(int index);
    void AssignUnusedColor(); //Picks the palette colour used by the fewest other enablers.
-   bool HasLightClips() const;
+   bool HasDarkColor() const;
+   bool HasLightColor() const;
    int GetHighlightedRightClickOption() const override;
 
 
