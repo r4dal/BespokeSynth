@@ -417,8 +417,7 @@ void SongCanvasRackEnabler::CreateUIControls()
    mEnablerCable = new PatchCableSource(this, kConnectionType_UIControl);
    this->AddPatchCableSource(mEnablerCable);
    mEnablerCable->SetAllowMultipleTargets(true);
-   //Turquoise belongs to no kind of module or cable, and stands apart from the value output.
-   mEnablerCable->SetColor(ofColor(40, 200, 150));
+   mEnablerCable->SetColor(GetCableColor());
    mEnablerCable->SetTooltip("on/off: what is switched on while a clip plays", !K(showTargetName));
    mFadeCable = new PatchCableSource(this, kConnectionType_UIControl);
    this->AddPatchCableSource(mFadeCable);
@@ -610,8 +609,16 @@ ofColor SongCanvasRackEnabler::GetPaletteColor() const
       return ofColor(180, 180, 180);
    return kEnablerPalette[mColorIndex].color;
 }
+ofColor SongCanvasRackEnabler::GetCableColor() const
+{
+   //The on/off output matches the part. A black dot would vanish, so it uses the grey edge colour.
+   return HasDarkColor() ? kDarkColorEdge : GetPaletteColor();
+}
 void SongCanvasRackEnabler::ApplyRackColor()
 {
+   if (mEnablerCable != nullptr)
+      mEnablerCable->SetColor(GetCableColor());
+
    if (HasDarkColor())
    {
       //The usual faint fill and outline would vanish, so fill it strongly and give it a grey edge.
