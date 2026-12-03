@@ -129,6 +129,7 @@ public:
    virtual bool HasTitleBar() const { return true; }
    virtual ofRectangle CustomTooltipBounds() const { return ofRectangle(0, 0, 0, 0); } //If 0000, ignored.
    virtual ofVec2f TooltipOffset() const { return ofVec2f(0, 0); }
+   virtual IDrawableModule* GetControlsOwner() { return this; } //for popups that show another module's controls
    static float TitleBarHeight() { return mTitleBarHeight; }
    static ofColor GetColor(ModuleCategory type);
    virtual void SetEnabled(bool enabled) {}
