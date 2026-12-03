@@ -101,10 +101,19 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
       //ofSetColor(mCurrentColor);
       ofRect(rect, 2);
 
+      //While a clip plays its whole body lights up, so it stands out at a glance.
+      const float playGlow = isActive ? std::min(1.0f, mRenderActivateHighlight * 2.0f) : 0.0f;
+      if (playGlow > 0)
+      {
+         ofColor lit = ofColor::lerp(mCurrentColor, ofColor::white, 0.6f);
+         ofSetColor(lit.r, lit.g, lit.b, 215 * playGlow);
+         ofRect(rect, 2);
+      }
+
       //Draw unique rack based graphics for the canvas element
       mRackPart->DrawCanvasNoteGraphics(this, rect);
 
-      if (mDarkText)
+      if (mDarkText || playGlow > 0.5f)
          ofSetColor(ofColor(25, 25, 25));
       else if (isActive)
          ofSetColor(ofColor::white);
@@ -204,19 +213,27 @@ void SongCanvasNote::LateDraw() const
 {
    ofPushStyle();
 
-   float boostCol = 1.0f + mRenderActivateHighlight * 0.4f;
-   ofColor colPlay = ofColor(MIN(255, mCurrentColor.r * boostCol), MIN(255, mCurrentColor.g * boostCol), MIN(255, mCurrentColor.b * boostCol));
-   float rackExcite = mRackPart->GetExciteValue();
-   ofSetColor(colPlay);
-   ofNoFill();
-   float lWidth = (0.5f + abs(sin((SC_ANIMATE_SIN_VALUE - mGlobalTimeActivated) * 0.1f)) + rackExcite * 1.3f) * mRenderActivateHighlight;
-   ofSetLineWidth(MIN(3, lWidth));
+   const float glow = std::min(1.0f, mRenderActivateHighlight * 2.0f);
+   const ofColor bright = ofColor::lerp(mCurrentColor, ofColor::white, 0.75f);
+   const float rackExcite = mRackPart->GetExciteValue();
 
    auto canvasPos = mCanvas->GetPosition(true);
    ofRectangle bounceRect = mBufferedRect;
    bounceRect.x += canvasPos.x;
    bounceRect.y += canvasPos.y;
-   ofRect(bounceRect.grow(0.75f), 2);
+
+   //A soft halo around the clip, then a thick bright outline.
+   ofNoFill();
+   ofSetLineWidth(3);
+   ofSetColor(bright.r, bright.g, bright.b, 45 * glow);
+   ofRect(ofRectangle(bounceRect).grow(4.5f), 4);
+   ofSetColor(bright.r, bright.g, bright.b, 95 * glow);
+   ofRect(ofRectangle(bounceRect).grow(2.5f), 3);
+
+   const float pulse = std::abs(std::sin((SC_ANIMATE_SIN_VALUE - mGlobalTimeActivated) * 0.1f));
+   ofSetLineWidth(std::min(4.5f, (1.8f + pulse + rackExcite * 1.3f) * glow));
+   ofSetColor(bright.r, bright.g, bright.b, 255 * glow);
+   ofRect(ofRectangle(bounceRect).grow(0.75f), 2);
 
    ofPopStyle();
 }
