@@ -421,7 +421,7 @@ void SongCanvasRackEnabler::CreateUIControls()
    mFadeCable = new PatchCableSource(this, kConnectionType_UIControl);
    this->AddPatchCableSource(mFadeCable);
    //A slider that the fades of the clips change, such as a volume. Orange, to tell it from the other output.
-   mFadeCable->SetColor(ofColor(255, 160, 40));
+   mFadeCable->SetColor(IDrawableModule::GetColor(kModuleCategory_Modulator));
    mFadeCable->SetTooltip("value: faded by the fades of the clips, such as a volume", !K(showTargetName));
    //Only a slider can be faded.
    mFadeCable->SetControlFilter(IsSlider);
