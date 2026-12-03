@@ -102,7 +102,13 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
       ofRect(rect, 2);
 
       //While a clip plays its whole body lights up, so it stands out at a glance.
-      const float playGlow = isActive ? std::min(1.0f, mRenderActivateHighlight * 2.0f) : 0.0f;
+      //It lights up gradually when the clip starts and dims quicker when it stops.
+      const float glowStep = static_cast<float>(ofGetDeltaTime());
+      if (isPlaying)
+         mPlayGlow = std::min(1.0f, mPlayGlow + glowStep / 0.35f);
+      else
+         mPlayGlow = std::max(0.0f, mPlayGlow - glowStep * 4.0f);
+      const float playGlow = mPlayGlow;
       if (playGlow > 0)
       {
          ofColor lit = ofColor::lerp(mCurrentColor, ofColor::white, 0.2f);
@@ -213,7 +219,7 @@ void SongCanvasNote::LateDraw() const
 {
    ofPushStyle();
 
-   const float glow = std::min(1.0f, mRenderActivateHighlight * 2.0f);
+   const float glow = mPlayGlow;
    const ofColor bright = ofColor::lerp(mCurrentColor, ofColor::white, 0.3f);
    const float rackExcite = mRackPart->GetExciteValue();
 
