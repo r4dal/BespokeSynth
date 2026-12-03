@@ -225,7 +225,7 @@ void SongCanvasRackElement::DrawModule()
       ofRect(0, 0, mWidth, mHeight);
       ofNoFill();
       const ofColor edge = ofColor::lerp(mOutlineColor, ofColor::white, 0.3f);
-      ofSetLineWidth(0.8f + 1.0f * mPlayGlow);
+      ofSetLineWidth(0.8f + 0.3f * mPlayGlow);
       ofSetColor(edge.r, edge.g, edge.b, 255 * mPlayGlow);
       ofRect(0, 0, mWidth, mHeight);
       ofPopStyle();

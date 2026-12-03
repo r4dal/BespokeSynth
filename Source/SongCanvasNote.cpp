@@ -224,7 +224,7 @@ void SongCanvasNote::LateDraw() const
 
    ofNoFill();
    const float pulse = std::abs(std::sin((SC_ANIMATE_SIN_VALUE - mGlobalTimeActivated) * 0.1f));
-   ofSetLineWidth(std::min(3.0f, (0.9f + pulse + rackExcite * 1.3f) * glow));
+   ofSetLineWidth(std::min(1.8f, (0.6f + pulse * 0.5f + rackExcite * 0.6f) * glow));
    ofSetColor(bright.r, bright.g, bright.b, 255 * glow);
    ofRect(ofRectangle(bounceRect).grow(0.75f), 2);
 
