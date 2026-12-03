@@ -475,13 +475,13 @@ namespace
    { "blue", ofColor(75, 135, 235) },
    { "purple", ofColor(150, 105, 230) },
    { "pink", ofColor(225, 95, 175) },
-   { "white", ofColor(245, 245, 245), true },
+   { "gray", ofColor(145, 145, 145) },
    { "lime", ofColor(150, 215, 60) },
    { "green", ofColor(55, 170, 85) },
    { "sky", ofColor(105, 205, 245) },
    { "magenta", ofColor(210, 50, 220) },
-   { "maroon", ofColor(165, 55, 90) },
-   { "brown", ofColor(175, 120, 75) },
+   { "navy", ofColor(50, 55, 165) },
+   { "olive", ofColor(130, 130, 30) },
    { "petrol", ofColor(30, 105, 115) },
    } };
 
