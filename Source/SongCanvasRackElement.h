@@ -130,6 +130,7 @@ private:
    float mExciteWiggle{ 0 };
    float mExciteDrag{ 0 };
    float mExciteConstant{ 0 };
+   float mPlayGlow{ 0 };
    double mLastClickTime{ 0 };
    float mLastRenameSize{ -1 };
 

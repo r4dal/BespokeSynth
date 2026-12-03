@@ -211,6 +211,26 @@ void SongCanvasRackElement::DrawModule()
    mExcitePower = MAX(0, mExcitePower - ofGetLastFrameTime() * 2);
    mExciteDrag = ofLerp(mExciteDrag, mExcitePower, ofGetLastFrameTime() * 12);
    mOutlineThickness = 0.8F + mExciteDrag * 1.2 + mExciteConstant;
+
+   //The whole part lights up while one of its clips plays. Short clips still flash for a moment.
+   const bool playing = mRackEnabled && mSongCanvas->IsEnabled() && mSongCanvas->IsRackActive(this);
+   const float target = std::max(playing ? 1.0f : 0.0f, std::min(1.0f, mExcitePower));
+   //Lights up gradually, dims quicker.
+   mPlayGlow = target > mPlayGlow ? std::min(target, mPlayGlow + ofGetLastFrameTime() / 0.35f) : std::max(target, mPlayGlow - ofGetLastFrameTime() * 4);
+   if (mPlayGlow > 0.01f)
+   {
+      ofPushStyle();
+      ofFill();
+      const ofColor lit = ofColor::lerp(mMainColor, ofColor::white, 0.2f);
+      ofSetColor(lit.r, lit.g, lit.b, 110 * mPlayGlow);
+      ofRect(0, 0, mWidth, mHeight);
+      ofNoFill();
+      const ofColor edge = ofColor::lerp(mOutlineColor, ofColor::white, 0.3f);
+      ofSetLineWidth(0.8f + 0.3f * mPlayGlow);
+      ofSetColor(edge.r, edge.g, edge.b, 255 * mPlayGlow);
+      ofRect(0, 0, mWidth, mHeight);
+      ofPopStyle();
+   }
    DrawExtendedBaseGraphics();
 
    //Unique rack graphics are drawn here...

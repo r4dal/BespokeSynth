@@ -101,6 +101,21 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
       //ofSetColor(mCurrentColor);
       ofRect(rect, 2);
 
+      //While a clip plays its whole body lights up, so it stands out at a glance.
+      //It lights up gradually when the clip starts and dims quicker when it stops.
+      const float glowStep = static_cast<float>(ofGetDeltaTime());
+      if (isPlaying)
+         mPlayGlow = std::min(1.0f, mPlayGlow + glowStep / 0.35f);
+      else
+         mPlayGlow = std::max(0.0f, mPlayGlow - glowStep * 4.0f);
+      const float playGlow = mPlayGlow;
+      if (playGlow > 0)
+      {
+         ofColor lit = ofColor::lerp(mCurrentColor, ofColor::white, 0.2f);
+         ofSetColor(lit.r, lit.g, lit.b, 110 * playGlow);
+         ofRect(rect, 2);
+      }
+
       //Draw unique rack based graphics for the canvas element
       mRackPart->DrawCanvasNoteGraphics(this, rect);
 
@@ -204,19 +219,20 @@ void SongCanvasNote::LateDraw() const
 {
    ofPushStyle();
 
-   float boostCol = 1.0f + mRenderActivateHighlight * 0.4f;
-   ofColor colPlay = ofColor(MIN(255, mCurrentColor.r * boostCol), MIN(255, mCurrentColor.g * boostCol), MIN(255, mCurrentColor.b * boostCol));
-   float rackExcite = mRackPart->GetExciteValue();
-   ofSetColor(colPlay);
-   ofNoFill();
-   float lWidth = (0.5f + abs(sin((SC_ANIMATE_SIN_VALUE - mGlobalTimeActivated) * 0.1f)) + rackExcite * 1.3f) * mRenderActivateHighlight;
-   ofSetLineWidth(MIN(3, lWidth));
+   const float glow = mPlayGlow;
+   const ofColor bright = ofColor::lerp(mCurrentColor, ofColor::white, 0.3f);
+   const float rackExcite = mRackPart->GetExciteValue();
 
    auto canvasPos = mCanvas->GetPosition(true);
    ofRectangle bounceRect = mBufferedRect;
    bounceRect.x += canvasPos.x;
    bounceRect.y += canvasPos.y;
-   ofRect(bounceRect.grow(0.75f), 2);
+
+   ofNoFill();
+   const float pulse = std::abs(std::sin((SC_ANIMATE_SIN_VALUE - mGlobalTimeActivated) * 0.1f));
+   ofSetLineWidth(std::min(1.8f, (0.6f + pulse * 0.5f + rackExcite * 0.6f) * glow));
+   ofSetColor(bright.r, bright.g, bright.b, 255 * glow);
+   ofRect(ofRectangle(bounceRect).grow(0.75f), 2);
 
    ofPopStyle();
 }

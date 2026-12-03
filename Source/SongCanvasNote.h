@@ -81,6 +81,7 @@ private:
    bool mAllowResizing{ true };
 
    float mRenderActivateHighlight{ 0.0f };
+   float mPlayGlow{ 0.0f }; //How lit the clip is, between 0 and 1.
    double mGlobalTimeActivated{ 0 };
    ofRectangle mBufferedRect;
 };
