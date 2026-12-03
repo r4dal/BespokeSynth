@@ -465,6 +465,7 @@ namespace
       const char* name;
       ofColor color;
       bool dark{ false }; //Too dark to see on its own, so it gets a grey edge.
+      bool light{ false }; //Too light for white text, so its clips use dark text.
    };
 
    const std::array<EnablerColor, SongCanvasRackEnabler::kNumColors> kEnablerPalette{ {
@@ -475,7 +476,7 @@ namespace
    { "blue", ofColor(75, 135, 235) },
    { "purple", ofColor(150, 105, 230) },
    { "pink", ofColor(225, 95, 175) },
-   { "gray", ofColor(145, 145, 145) },
+   { "white", ofColor(205, 202, 192), false, true },
    { "lime", ofColor(150, 215, 60) },
    { "green", ofColor(55, 170, 85) },
    { "sky", ofColor(105, 205, 245) },
@@ -622,6 +623,13 @@ void SongCanvasRackEnabler::ApplyRackColor()
       SetColor(ScaleColor(GetPaletteColor(), .25f));
       SetColorOutline(GetPaletteColor());
    }
+   else if (HasLightColor())
+   {
+      //The usual faint fill turns a white rack grey, so draw it a bit stronger.
+      const ofColor color = GetPaletteColor();
+      SetColorsManually(ofColor(color.r, color.g, color.b, 45), ofColor(color.r, color.g, color.b, 170),
+                        ofColor(color.r, color.g, color.b, 70), ofColor(color.r, color.g, color.b, 200));
+   }
    else
    {
       SetColor(GetPaletteColor());
@@ -630,6 +638,10 @@ void SongCanvasRackEnabler::ApplyRackColor()
 bool SongCanvasRackEnabler::HasDarkColor() const
 {
    return mColorIndex != -1 && kEnablerPalette[mColorIndex].dark;
+}
+bool SongCanvasRackEnabler::HasLightColor() const
+{
+   return mColorIndex != -1 && kEnablerPalette[mColorIndex].light;
 }
 void SongCanvasRackEnabler::RefreshCanvasParts()
 {
@@ -679,16 +691,17 @@ void SongCanvasRackEnabler::OnPostResize()
 void SongCanvasRackEnabler::SetupCanvasPart(SongCanvasNote* element)
 {
    //Clips use darkened shades of the rack colour, so the white clip text stays readable.
+   element->mDarkText = HasLightColor();
    if (mEnablerInverted)
    {
-      element->mCurrentColor = ScaleColor(GetPaletteColor(), .45f);
-      element->mCurrentColorGrad = ScaleColor(GetPaletteColor(), .22f);
+      element->mCurrentColor = ScaleColor(GetPaletteColor(), element->mDarkText ? .68f : .45f);
+      element->mCurrentColorGrad = ScaleColor(GetPaletteColor(), element->mDarkText ? .56f : .22f);
       element->mTextDrawYOffset = 2;
    }
    else
    {
-      element->mCurrentColor = ScaleColor(GetPaletteColor(), .75f);
-      element->mCurrentColorGrad = ScaleColor(GetPaletteColor(), .42f);
+      element->mCurrentColor = ScaleColor(GetPaletteColor(), element->mDarkText ? .88f : .75f);
+      element->mCurrentColorGrad = ScaleColor(GetPaletteColor(), element->mDarkText ? .74f : .42f);
       element->mTextDrawYOffset = 0;
    }
 }

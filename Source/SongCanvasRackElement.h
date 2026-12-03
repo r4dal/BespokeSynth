@@ -220,6 +220,7 @@ public:
    void SetColorIndex(int index);
    void AssignUnusedColor(); //Picks the palette colour used by the fewest other enablers.
    bool HasDarkColor() const;
+   bool HasLightColor() const;
    int GetHighlightedRightClickOption() const override;
 
 

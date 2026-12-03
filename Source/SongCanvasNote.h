@@ -79,6 +79,7 @@ private:
    int mRackParentID;
    bool mAllowResizing{ true };
 
+   bool mDarkText{ false }; //For clips too light to carry white text.
    float mRenderActivateHighlight{ 0.0f };
    float mPlayGlow{ 0.0f }; //How lit the clip is, between 0 and 1.
    double mGlobalTimeActivated{ 0 };

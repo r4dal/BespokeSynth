@@ -2067,7 +2067,7 @@ void SongCanvas::DrawClipFades(SongCanvasNote* clip, ofRectangle rect)
       GetCrossfades(sampler, cross);
    const float crossInWidth = cross.mIn / measures * width;
    const float crossOutWidth = cross.mOut / measures * width;
-   const ofColor lineColor(255, 255, 255);
+   const ofColor lineColor = clip->mDarkText ? ofColor(25, 25, 25) : ofColor(255, 255, 255);
 
    ofPushMatrix();
    ofPushStyle();

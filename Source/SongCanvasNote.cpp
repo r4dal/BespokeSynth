@@ -119,7 +119,9 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
       //Draw unique rack based graphics for the canvas element
       mRackPart->DrawCanvasNoteGraphics(this, rect);
 
-      if (isActive)
+      if (mDarkText)
+         ofSetColor(ofColor(25, 25, 25));
+      else if (isActive)
          ofSetColor(ofColor::white);
       else
          ofSetColor(ofColor(125, 125, 125));
