@@ -228,10 +228,11 @@ private:
    void ApplyRackColor();
    void RefreshCanvasParts();
    ofColor GetPaletteColor() const;
+   ofColor GetCableColor() const;
 
    FloatSlider* GetFadeSlider() const;
 
-   PatchCableSource* mEnablerCable;
+   PatchCableSource* mEnablerCable{ nullptr };
    int mColorIndex{ -1 };
    PatchCableSource* mFadeCable{ nullptr };
    FloatSlider* mFadedSlider{ nullptr }; //Set while its value is being faded.
