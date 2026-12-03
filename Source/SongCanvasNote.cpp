@@ -105,15 +105,15 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
       const float playGlow = isActive ? std::min(1.0f, mRenderActivateHighlight * 2.0f) : 0.0f;
       if (playGlow > 0)
       {
-         ofColor lit = ofColor::lerp(mCurrentColor, ofColor::white, 0.6f);
-         ofSetColor(lit.r, lit.g, lit.b, 215 * playGlow);
+         ofColor lit = ofColor::lerp(mCurrentColor, ofColor::white, 0.2f);
+         ofSetColor(lit.r, lit.g, lit.b, 110 * playGlow);
          ofRect(rect, 2);
       }
 
       //Draw unique rack based graphics for the canvas element
       mRackPart->DrawCanvasNoteGraphics(this, rect);
 
-      if (mDarkText || playGlow > 0.5f)
+      if (mDarkText)
          ofSetColor(ofColor(25, 25, 25));
       else if (isActive)
          ofSetColor(ofColor::white);
@@ -214,7 +214,7 @@ void SongCanvasNote::LateDraw() const
    ofPushStyle();
 
    const float glow = std::min(1.0f, mRenderActivateHighlight * 2.0f);
-   const ofColor bright = ofColor::lerp(mCurrentColor, ofColor::white, 0.75f);
+   const ofColor bright = ofColor::lerp(mCurrentColor, ofColor::white, 0.3f);
    const float rackExcite = mRackPart->GetExciteValue();
 
    auto canvasPos = mCanvas->GetPosition(true);
@@ -222,16 +222,9 @@ void SongCanvasNote::LateDraw() const
    bounceRect.x += canvasPos.x;
    bounceRect.y += canvasPos.y;
 
-   //A soft halo around the clip, then a thick bright outline.
    ofNoFill();
-   ofSetLineWidth(3);
-   ofSetColor(bright.r, bright.g, bright.b, 45 * glow);
-   ofRect(ofRectangle(bounceRect).grow(4.5f), 4);
-   ofSetColor(bright.r, bright.g, bright.b, 95 * glow);
-   ofRect(ofRectangle(bounceRect).grow(2.5f), 3);
-
    const float pulse = std::abs(std::sin((SC_ANIMATE_SIN_VALUE - mGlobalTimeActivated) * 0.1f));
-   ofSetLineWidth(std::min(4.5f, (1.8f + pulse + rackExcite * 1.3f) * glow));
+   ofSetLineWidth(std::min(3.0f, (0.9f + pulse + rackExcite * 1.3f) * glow));
    ofSetColor(bright.r, bright.g, bright.b, 255 * glow);
    ofRect(ofRectangle(bounceRect).grow(0.75f), 2);
 

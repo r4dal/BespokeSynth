@@ -220,12 +220,12 @@ void SongCanvasRackElement::DrawModule()
    {
       ofPushStyle();
       ofFill();
-      const ofColor lit = ofColor::lerp(mMainColor, ofColor::white, 0.6f);
-      ofSetColor(lit.r, lit.g, lit.b, 215 * mPlayGlow);
+      const ofColor lit = ofColor::lerp(mMainColor, ofColor::white, 0.2f);
+      ofSetColor(lit.r, lit.g, lit.b, 110 * mPlayGlow);
       ofRect(0, 0, mWidth, mHeight);
       ofNoFill();
-      const ofColor edge = ofColor::lerp(mOutlineColor, ofColor::white, 0.8f);
-      ofSetLineWidth(1.5f + 2.5f * mPlayGlow);
+      const ofColor edge = ofColor::lerp(mOutlineColor, ofColor::white, 0.3f);
+      ofSetLineWidth(0.8f + 1.0f * mPlayGlow);
       ofSetColor(edge.r, edge.g, edge.b, 255 * mPlayGlow);
       ofRect(0, 0, mWidth, mHeight);
       ofPopStyle();
@@ -234,9 +234,6 @@ void SongCanvasRackElement::DrawModule()
 
    //Unique rack graphics are drawn here...
    DrawRackGraphics();
-
-   //The lit-up part is bright, so its name turns dark.
-   ofSetColor(mPlayGlow > 0.5f ? ofColor(25, 25, 25) : ofColor::white);
 
    if (mRenameActive)
    {
