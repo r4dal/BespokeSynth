@@ -464,7 +464,7 @@ namespace
    {
       const char* name;
       ofColor color;
-      bool lightClips{ false }; //Clips keep the colour bright, with dark text.
+      bool dark{ false }; //Too dark to see on its own, so it gets a grey edge.
    };
 
    const std::array<EnablerColor, SongCanvasRackEnabler::kNumColors> kEnablerPalette{ {
@@ -481,10 +481,11 @@ namespace
    { "sky", ofColor(105, 205, 245) },
    { "magenta", ofColor(210, 50, 220) },
    { "navy", ofColor(50, 55, 165) },
-   { "olive", ofColor(130, 130, 30) },
+   { "black", ofColor(18, 18, 18), true },
    { "petrol", ofColor(30, 105, 115) },
    } };
 
+   const ofColor kDarkColorEdge(150, 150, 150);
    const int kInvertOption = 10;
    const int kFirstColorOption = 100;
 
@@ -608,26 +609,27 @@ ofColor SongCanvasRackEnabler::GetPaletteColor() const
 }
 void SongCanvasRackEnabler::ApplyRackColor()
 {
-   if (mEnablerInverted)
+   if (HasDarkColor())
+   {
+      //The usual faint fill and outline would vanish, so fill it strongly and give it a grey edge.
+      const ofColor color = GetPaletteColor();
+      const ofColor edge = kDarkColorEdge;
+      SetColorsManually(ofColor(color.r, color.g, color.b, mEnablerInverted ? 90 : 230), ofColor(edge.r, edge.g, edge.b, 180),
+                        ofColor(color.r, color.g, color.b, 170), ofColor(edge.r, edge.g, edge.b, 240));
+   }
+   else if (mEnablerInverted)
    {
       SetColor(ScaleColor(GetPaletteColor(), .25f));
       SetColorOutline(GetPaletteColor());
-   }
-   else if (HasLightClips())
-   {
-      //The usual faint fill turns a white rack grey, so draw it stronger.
-      const ofColor color = GetPaletteColor();
-      SetColorsManually(ofColor(color.r, color.g, color.b, 55), ofColor(color.r, color.g, color.b, 210),
-                        ofColor(color.r, color.g, color.b, 85), ofColor(color.r, color.g, color.b, 240));
    }
    else
    {
       SetColor(GetPaletteColor());
    }
 }
-bool SongCanvasRackEnabler::HasLightClips() const
+bool SongCanvasRackEnabler::HasDarkColor() const
 {
-   return mColorIndex != -1 && kEnablerPalette[mColorIndex].lightClips;
+   return mColorIndex != -1 && kEnablerPalette[mColorIndex].dark;
 }
 void SongCanvasRackEnabler::RefreshCanvasParts()
 {
@@ -677,18 +679,16 @@ void SongCanvasRackEnabler::OnPostResize()
 void SongCanvasRackEnabler::SetupCanvasPart(SongCanvasNote* element)
 {
    //Clips use darkened shades of the rack colour, so the white clip text stays readable.
-   //Light colours would turn grey that way, so they stay bright and use dark text instead.
-   element->mDarkText = HasLightClips();
    if (mEnablerInverted)
    {
-      element->mCurrentColor = ScaleColor(GetPaletteColor(), element->mDarkText ? .72f : .45f);
-      element->mCurrentColorGrad = ScaleColor(GetPaletteColor(), element->mDarkText ? .6f : .22f);
+      element->mCurrentColor = ScaleColor(GetPaletteColor(), .45f);
+      element->mCurrentColorGrad = ScaleColor(GetPaletteColor(), .22f);
       element->mTextDrawYOffset = 2;
    }
    else
    {
-      element->mCurrentColor = ScaleColor(GetPaletteColor(), element->mDarkText ? 1.0f : .75f);
-      element->mCurrentColorGrad = ScaleColor(GetPaletteColor(), element->mDarkText ? .88f : .42f);
+      element->mCurrentColor = ScaleColor(GetPaletteColor(), .75f);
+      element->mCurrentColorGrad = ScaleColor(GetPaletteColor(), .42f);
       element->mTextDrawYOffset = 0;
    }
 }
@@ -701,8 +701,18 @@ void SongCanvasRackEnabler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
    {
       ofRectangle seamRect = rect;
       seamRect.height = MIN(rect.y, 2);
-      ofSetColor(GetPaletteColor()); //Draw a seam.
+      ofSetColor(HasDarkColor() ? kDarkColorEdge : GetPaletteColor()); //Draw a seam.
       ofRect(seamRect, 0);
+   }
+
+   if (HasDarkColor())
+   {
+      ofPushStyle();
+      ofNoFill();
+      ofSetLineWidth(1);
+      ofSetColor(kDarkColorEdge);
+      ofRect(rect, 2);
+      ofPopStyle();
    }
 }
 
