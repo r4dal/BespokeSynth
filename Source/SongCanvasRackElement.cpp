@@ -417,8 +417,8 @@ void SongCanvasRackEnabler::CreateUIControls()
    mEnablerCable = new PatchCableSource(this, kConnectionType_UIControl);
    this->AddPatchCableSource(mEnablerCable);
    mEnablerCable->SetAllowMultipleTargets(true);
-   //White belongs to no kind of module or cable, and stands apart from the value output.
-   mEnablerCable->SetColor(ofColor(235, 235, 235));
+   //Turquoise belongs to no kind of module or cable, and stands apart from the value output.
+   mEnablerCable->SetColor(ofColor(40, 200, 150));
    mEnablerCable->SetTooltip("on/off: what is switched on while a clip plays", !K(showTargetName));
    mFadeCable = new PatchCableSource(this, kConnectionType_UIControl);
    this->AddPatchCableSource(mFadeCable);
