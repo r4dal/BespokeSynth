@@ -204,6 +204,15 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
          ofFill();
          ofRect(rect, 2);
       }
+
+      //The canvas only outlines the selection while the mouse is over it. Keep showing it elsewhere.
+      if (mHighlighted && mCanvas != gHoveredUIControl)
+      {
+         ofNoFill();
+         ofSetColor(255, 200, 0);
+         ofSetLineWidth(.75f);
+         ofRect(GetRect(clamp, wrapped, offset), 0);
+      }
    }
 
 

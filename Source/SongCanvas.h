@@ -184,7 +184,6 @@ public:
    //Transport
    void OnTransportAdvanced(float amount) override;
    bool CheckNoteOverlap(SongCanvasNote* note, double relativeCanvasTime) const;
-   std::vector<SongCanvasNote*> GetNotesAtTime(double relativeCanvasTime) const;
    void OnTimeEvent(double time) override;
    double GetEventTime(double lookAheadTime, double lookAheadPos, double eventPos) const;
 
@@ -398,11 +397,6 @@ private:
       return LayersListWidthSize;
    }
 
-
-   //Chunkifies a large canvas into chunks in order to speed up part detection.
-   std::vector<SongCanvasNote*> mCanvasChunkList[201];
-   int mChunkAmount{ 10 };
-
    std::vector<SongCanvasNote*> mActiveElements{};
 
    std::array<TextEntry*, MaxLayers> mLayerNameTextbox = {};
@@ -443,7 +437,7 @@ private:
    FadeHandle mDraggingFadeHandle{ FadeHandle::Length };
    //Removing part of a selected clip by dragging across it while holding Ctrl (Command on macOS).
    static bool IsCutModifierHeld() { return GetKeyModifiers() == kModifier_Command; }
-   bool IsOnResizeEdge(float x, float y) const; //Whether the canvas would resize a selected clip from here.
+   bool IsOnResizeEdge(float x, float y) const; //Whether the canvas would resize a clip from here.
    SongCanvasNote* GetClipAt(float x, float y) const;
    double GetCanvasPositionAt(float x) const; //From 0 to 1 along the canvas.
    bool GetCutRange(double& from, double& to) const; //The part of the clip that is selected, snapped to the grid.
