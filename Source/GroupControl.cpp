@@ -131,7 +131,12 @@ void GroupControl::LoadLayout(const ofxJSONElement& moduleInfo)
             control = dynamic_cast<IUIControl*>(TheSynth->FindTargetInDuplicate(controlPath)); //only connect within the copies, so we don't take controls away from the original
          else if (!controlPath.empty())
             control = TheSynth->FindUIControl(controlPath);
-         AddControlCable()->SetTarget(control);
+         //Connect before listing the output, or PostRepatch() takes it for a new connection on the
+         //free output and adds an empty one after every connection.
+         PatchCableSource* cable = new PatchCableSource(this, kConnectionType_Modulator);
+         AddPatchCableSource(cable);
+         cable->SetTarget(control);
+         mControlCables.push_back(cable);
       }
       catch (Json::LogicError& e)
       {
@@ -160,19 +165,17 @@ void GroupControl::LoadState(FileStreamIn& in, int rev)
 {
    IDrawableModule::LoadState(in, rev);
 
-   if (TheSynth->IsDuplicatingModule())
+   //Drop the outputs that ended up empty, leaving one free output at the end. This happens to copies, which
+   //don't keep connections to the original's controls, and to patches saved with surplus empty outputs.
+   for (int i = (int)mControlCables.size() - 2; i >= 0; --i)
    {
-      //the copy doesn't keep connections to the original's controls, so drop the outputs that ended up empty, leaving one free output at the end
-      for (int i = (int)mControlCables.size() - 2; i >= 0; --i)
+      if (mControlCables[i]->GetTarget() == nullptr)
       {
-         if (mControlCables[i]->GetTarget() == nullptr)
-         {
-            PatchCableSource* cable = mControlCables[i];
-            RemoveFromVector(cable, mControlCables);
-            RemovePatchCableSource(cable);
-         }
+         PatchCableSource* cable = mControlCables[i];
+         RemoveFromVector(cable, mControlCables);
+         RemovePatchCableSource(cable);
       }
-      if (mControlCables.empty() || mControlCables.back()->GetTarget() != nullptr)
-         AddControlCable();
    }
+   if (mControlCables.empty() || mControlCables.back()->GetTarget() != nullptr)
+      AddControlCable();
 }
