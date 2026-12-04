@@ -856,34 +856,6 @@ void SongCanvas::CanvasUpdated(Canvas* canvas)
       mAudioNotes.clear();
       for (auto* element : elms)
          mAudioNotes.push_back(dynamic_cast<SongCanvasNote*>(element));
-
-      //How many chunks should we have?
-      int colNum = mCanvas->GetNumCols();
-
-      mChunkAmount = CLAMP(colNum, 50, 200);
-
-      //Regenerate the canvas list.
-      for (auto& chunk : mCanvasChunkList)
-      {
-         chunk.clear();
-      }
-
-      for (int i = 0; i < elms.size(); i++)
-      {
-         int cStart = floor(elms[i]->GetStart() * mChunkAmount);
-         int cEnd = ceil(elms[i]->GetEnd() * mChunkAmount);
-
-         if (cStart < 0)
-            cStart = 0;
-         if (cEnd >= mChunkAmount)
-         {
-            cEnd = mChunkAmount - 1;
-         }
-         for (int y = cStart; y <= cEnd; ++y)
-         {
-            mCanvasChunkList[y].push_back(dynamic_cast<SongCanvasNote*>(elms[i]));
-         }
-      }
    }
 }
 void SongCanvas::FeatureResize(int extraW, int extraH)
@@ -1649,8 +1621,6 @@ void SongCanvas::ElementRemoved(CanvasElement* element)
    if (mCutClip == sElement)
       mCutClip = nullptr;
    mAudioNotes.erase(std::remove(mAudioNotes.begin(), mAudioNotes.end(), sElement), mAudioNotes.end());
-   for (auto& chunk : mCanvasChunkList)
-      chunk.erase(std::remove(chunk.begin(), chunk.end(), sElement), chunk.end());
    //If any of them are playing, we send notes off.
    for (int i = 0; i < mActiveElements.size(); ++i)
    {
@@ -1919,12 +1889,9 @@ void SongCanvas::OnTransportAdvanced(float amount)
    {
       if (mCanvasRelativeTime <= 1)
       {
-         int readChunkNum = floor(mCanvasRelativeTime * mChunkAmount);
-         if (readChunkNum < 0)
-            readChunkNum = 0;
-         auto& cL = mCanvasChunkList[readChunkNum];
+         //Every clip is checked where it is now, so that moving or resizing one takes effect at once.
+         const auto& cL = mAudioNotes;
 
-         //Process the chunk, activating/processing as needed.
          for (int i = 0; i < cL.size(); ++i)
          {
             if (cL[i]->GetStart() <= mCanvasRelativeTime && cL[i]->GetEnd() > mCanvasRelativeTime)
@@ -2549,7 +2516,7 @@ bool SongCanvas::CheckNoteOverlap(SongCanvasNote* note, double relativeCanvasTim
    //True if another playing clip of the same rack is under the playhead, such as an adjacent or overlapping one.
    auto rack = note->GetRackElement();
 
-   for (const auto& n : GetNotesAtTime(relativeCanvasTime))
+   for (auto* n : mAudioNotes)
    {
       if (n == note || n->GetRackElement() != rack || !IsLayerActive(n->mRow))
          continue;
@@ -2559,14 +2526,6 @@ bool SongCanvas::CheckNoteOverlap(SongCanvasNote* note, double relativeCanvasTim
    }
 
    return false;
-}
-
-//Returns all the notes present during this time, from chunk storage.
-std::vector<SongCanvasNote*> SongCanvas::GetNotesAtTime(double relativeCanvasTime) const
-{
-   int readChunkNum = floor(relativeCanvasTime * mChunkAmount);
-   readChunkNum = CLAMP(readChunkNum, 0, mChunkAmount);
-   return mCanvasChunkList[readChunkNum];
 }
 
 void SongCanvas::onFlowGridResize(float newBoundsX, float newBoundsY, float oldBoundsX, float oldBoundsY)

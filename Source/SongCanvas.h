@@ -184,7 +184,6 @@ public:
    //Transport
    void OnTransportAdvanced(float amount) override;
    bool CheckNoteOverlap(SongCanvasNote* note, double relativeCanvasTime) const;
-   std::vector<SongCanvasNote*> GetNotesAtTime(double relativeCanvasTime) const;
    void OnTimeEvent(double time) override;
    double GetEventTime(double lookAheadTime, double lookAheadPos, double eventPos) const;
 
@@ -397,11 +396,6 @@ private:
          return LayersListWidthSize + AdvancedConfigHSize;
       return LayersListWidthSize;
    }
-
-
-   //Chunkifies a large canvas into chunks in order to speed up part detection.
-   std::vector<SongCanvasNote*> mCanvasChunkList[201];
-   int mChunkAmount{ 10 };
 
    std::vector<SongCanvasNote*> mActiveElements{};
 
