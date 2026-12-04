@@ -35,6 +35,7 @@ public:
    void SetPartName(std::string newName);
    void Excite(float excitePower)
    {
+      mPendingFlash = true;
       if (mExcitePower < excitePower)
          mExcitePower = excitePower;
    } //Make it dance
@@ -131,6 +132,7 @@ private:
    float mExciteDrag{ 0 };
    float mExciteConstant{ 0 };
    float mPlayGlow{ 0 };
+   bool mPendingFlash{ false }; //Something started playing since the last draw.
    double mLastClickTime{ 0 };
    float mLastRenameSize{ -1 };
 
