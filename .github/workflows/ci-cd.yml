@@ -70,13 +70,42 @@ jobs:
           variant: ${{ matrix.platform == 'windows' && 'sccache' || 'ccache' }}
           max-size: 500M
 
-      - name: Download and extract ASIO SDK (Windows)
+      # Kept between runs, so that a slow or unreachable download site doesn't fail the build.
+      - name: Restore the downloaded SDKs (Windows)
+        if: matrix.platform == 'windows'
+        uses: actions/cache@v4
+        with:
+          path: sdk-downloads
+          key: windows-audio-sdks-v1
+
+      - name: Download missing SDKs (Windows)
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p sdk-downloads
+          fetch() {
+            local url="$1" zip="sdk-downloads/$2"
+            for attempt in 1 2 3; do
+              unzip -tq "$zip" > /dev/null 2>&1 && return 0
+              rm -f "$zip"
+              curl -fL --connect-timeout 30 --max-time 300 "$url" -o "$zip" && unzip -tq "$zip" > /dev/null 2>&1 && return 0
+              echo "::warning::Could not download $2 (attempt $attempt of 3)."
+              rm -f "$zip"
+              sleep 15
+            done
+            echo "::error::Could not download $2."
+            return 1
+          }
+          fetch "https://www.steinberg.net/asiosdk" asiosdk.zip
+          fetch "https://archive.org/download/VST2SDK/vstsdk2_4.zip" vst2sdk.zip
+
+      - name: Extract ASIO SDK (Windows)
         if: matrix.platform == 'windows'
         shell: bash
         run: |
           set -e
-          curl -L "https://www.steinberg.net/asiosdk" -o asiosdk.zip
-          unzip -q asiosdk.zip -d asiosdk_extracted
+          unzip -q sdk-downloads/asiosdk.zip -d asiosdk_extracted
           ASIO_H=$(find asiosdk_extracted -name 'asio.h' | head -1)
           ASIO_SDK_PATH=$(dirname "$ASIO_H")
           while [ ! -d "$ASIO_SDK_PATH/common" ] && [ "$ASIO_SDK_PATH" != "." ]; do
@@ -84,27 +113,18 @@ jobs:
           done
           echo "ASIO_SDK_PATH=$(pwd)/$ASIO_SDK_PATH" >> "$GITHUB_ENV"
 
-      - name: Download and extract VST2 SDK (Windows)
+      - name: Extract VST2 SDK (Windows)
         if: matrix.platform == 'windows'
         shell: bash
         run: |
           set -e
-          for attempt in 1 2 3; do
-            curl -L --retry 3 --retry-delay 5 \
-              "https://archive.org/download/VST2SDK/vstsdk2_4.zip" -o vst2sdk.zip
-            unzip -t vst2sdk.zip > /dev/null 2>&1 && break
-            echo "Attempt $attempt: downloaded file is not a valid zip, retrying..."
-            rm -f vst2sdk.zip
-            sleep 10
-          done
-          unzip -q vst2sdk.zip -d vst2sdk_extracted
+          unzip -q sdk-downloads/vst2sdk.zip -d vst2sdk_extracted
           AEFFECT_H=$(find vst2sdk_extracted -name 'aeffect.h' | head -1)
           VST2_SDK_PATH=$(dirname "$AEFFECT_H")
           while [ ! -d "$VST2_SDK_PATH/pluginterfaces" ] && [ "$VST2_SDK_PATH" != "." ]; do
             VST2_SDK_PATH=$(dirname "$VST2_SDK_PATH")
           done
           echo "VST2_SDK_PATH=$(pwd)/$VST2_SDK_PATH" >> "$GITHUB_ENV"
-
 
       - name: Set up MSVC environment (Windows)
         if: matrix.platform == 'windows'
