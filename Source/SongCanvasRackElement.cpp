@@ -218,9 +218,7 @@ void SongCanvasRackElement::DrawModule()
    if (mPendingFlash && !playing && mRackEnabled)
       mPlayGlow = 1;
    mPendingFlash = false;
-   const float target = playing ? 1.0f : 0.0f;
-   //Lights up and dims gradually, at the same speed.
-   mPlayGlow = target > mPlayGlow ? std::min(target, mPlayGlow + ofGetLastFrameTime() / 0.2f) : std::max(target, mPlayGlow - ofGetLastFrameTime() / 0.2f);
+   mPlayGlow = StepPlayGlow(mPlayGlow, playing);
    if (mPlayGlow > 0.01f)
    {
       ofPushStyle();

@@ -102,12 +102,7 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
       ofRect(rect, 2);
 
       //While a clip plays its whole body lights up, so it stands out at a glance.
-      //It lights up when the clip starts and dims when it stops, at the same speed.
-      const float glowStep = static_cast<float>(ofGetDeltaTime());
-      if (isPlaying)
-         mPlayGlow = std::min(1.0f, mPlayGlow + glowStep / 0.2f);
-      else
-         mPlayGlow = std::max(0.0f, mPlayGlow - glowStep / 0.2f);
+      mPlayGlow = SongCanvasRackElement::StepPlayGlow(mPlayGlow, isPlaying);
       const float playGlow = mPlayGlow;
       if (playGlow > 0)
       {
