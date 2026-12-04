@@ -277,6 +277,14 @@ void Canvas::OnClicked(float x, float y, bool right)
    {
       mDragEnd = mHighlightEnd;
       mClickedElement = mHighlightEndElement;
+      //Resizing applies to the selection, so an unselected element becomes the selection.
+      if (!mClickedElement->GetHighlighted())
+      {
+         for (auto* element : mElements)
+            element->SetHighlight(element == mClickedElement);
+         if (mControls)
+            mControls->SetElement(mClickedElement);
+      }
    }
    else
    {
@@ -483,8 +491,12 @@ bool Canvas::MouseMoved(float x, float y)
       mHighlightEndElement = nullptr;
       for (auto* element : mElements)
       {
-         if (element->GetHighlighted())
+         if (element->GetHighlighted() || mResizeWithoutSelecting)
          {
+            //Where edges meet, a selected element wins, then the one the cursor is inside of.
+            const bool hasSelected = mHighlightEndElement != nullptr && mHighlightEndElement->GetHighlighted();
+            if (!element->GetHighlighted() && hasSelected)
+               continue;
             ofRectangle rect = element->GetRect(!K(clamp), !K(wrapped));
             float startX = rect.x;
             if (element->GetEnd() > 1 && mWrap)
@@ -492,12 +504,13 @@ bool Canvas::MouseMoved(float x, float y)
             float endX = rect.x + rect.width;
             if (y >= rect.y && y < rect.y + rect.height)
             {
-               if (fabsf(startX - x) < 3 / gDrawScale && element->IsResizable())
+               const bool better = element->GetHighlighted() || mHighlightEndElement == nullptr;
+               if (fabsf(startX - x) < 3 / gDrawScale && element->IsResizable() && (better || x >= startX))
                {
                   mHighlightEnd = kHighlightEnd_Start;
                   mHighlightEndElement = element;
                }
-               if (fabsf(endX - x) < 3 / gDrawScale && element->IsResizable())
+               if (fabsf(endX - x) < 3 / gDrawScale && element->IsResizable() && (better || x <= endX))
                {
                   mHighlightEnd = kHighlightEnd_End;
                   mHighlightEndElement = element;

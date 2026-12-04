@@ -127,6 +127,7 @@ void SongCanvas::CreateUIControls()
    mCanvas = new Canvas(this, mStartCanvasXOffset, mOffsetFromTopSpacing, cSize, layerBuffer.size() * StandardRowSize, mMeasureCount, 5, mMeasureCount * 4, &SongCanvasNote::Create);
    AddUIControl(mCanvas);
    mCanvas->SetListener(this);
+   mCanvas->SetResizeWithoutSelecting(true);
 
    mCanvas->SetDragMode(Canvas::kDragBoth);
    mCanvas->SetNumVisibleRows(5);
@@ -1485,14 +1486,13 @@ void SongCanvas::MouseReleased()
    mFadeDragClip = nullptr;
    if (mCutClip != nullptr)
    {
-      if (IsCutModifierHeld()) //Letting go of Ctrl first cancels.
-      {
-         double from, to;
-         if (GetCutRange(from, to))
-            CutSelectedRange();
-         else
-            mCanvas->SelectElement(mCutClip); //Without a drag this is a Ctrl click, which unselects the clip.
-      }
+      //Ctrl is only needed to start: letting go of it just before the mouse button must not lose the cut.
+      //Dragging back to where it started cancels.
+      double from, to;
+      if (GetCutRange(from, to))
+         CutSelectedRange();
+      else if (IsCutModifierHeld())
+         mCanvas->SelectElement(mCutClip); //Without a drag this is a Ctrl click, which unselects the clip.
       mCutClip = nullptr;
    }
 
@@ -2346,7 +2346,7 @@ bool SongCanvas::IsOnResizeEdge(float x, float y) const
    const float reach = 3 / gDrawScale; //The same as the canvas uses.
    for (auto* element : mCanvas->GetElements())
    {
-      if (!element->GetHighlighted() || !element->IsResizable())
+      if (!element->IsResizable())
          continue;
       const ofRectangle rect = element->GetRect(false, false);
       if (canvasY >= rect.y && canvasY < rect.y + rect.height &&
@@ -2481,7 +2481,7 @@ void SongCanvas::CutSelectedRange()
 void SongCanvas::DrawCutSelection()
 {
    double from, to;
-   if (!IsCutModifierHeld() || !GetCutRange(from, to))
+   if (!GetCutRange(from, to))
       return;
 
    const auto canvasPos = mCanvas->GetPosition(true);

@@ -169,6 +169,7 @@ public:
    ICanvasListener* GetListener() { return mListener; }
    void SetInvertDragSnapBehavior(bool invert) { mInvertDragSnapBehavior = invert; };
    void SetAllowElementPlacement(bool allow) { mAllowElementPlacement = allow; };
+   void SetResizeWithoutSelecting(bool allow) { mResizeWithoutSelecting = allow; }
    void SetScrollZoomSpeed(float newSpeed) { mZoomScrollMultiplier = newSpeed; };
 
    //IUIControl
@@ -231,6 +232,7 @@ private:
    int mMajorColumnInterval{ -1 };
    bool mHasDuplicatedThisDrag{ false };
    bool mInvertDragSnapBehavior{ false };
+   bool mResizeWithoutSelecting{ false };
    bool mAllowElementPlacement{ true };
    float mScrollVerticalPartial{ 0 };
    std::array<ofColor, 128> mRowColors;
