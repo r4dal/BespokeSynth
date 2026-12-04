@@ -533,6 +533,7 @@ private:
    double mLastClickedNoteTime = 0;
 
    bool mResetNextBuffer{ false };
+   bool mSwitchOffEnablersAfterLoad{ false };
    bool mLoopQueued{ false };
 
    std::vector<SongCanvasMixer*> mMixers{};
