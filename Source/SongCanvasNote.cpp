@@ -105,9 +105,9 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
       //It lights up gradually when the clip starts and dims quicker when it stops.
       const float glowStep = static_cast<float>(ofGetDeltaTime());
       if (isPlaying)
-         mPlayGlow = std::min(1.0f, mPlayGlow + glowStep / 0.35f);
+         mPlayGlow = std::min(1.0f, mPlayGlow + glowStep / 0.22f);
       else
-         mPlayGlow = std::max(0.0f, mPlayGlow - glowStep * 4.0f);
+         mPlayGlow = std::max(0.0f, mPlayGlow - glowStep * 6.0f);
       const float playGlow = mPlayGlow;
       if (playGlow > 0)
       {

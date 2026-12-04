@@ -216,7 +216,7 @@ void SongCanvasRackElement::DrawModule()
    const bool playing = mRackEnabled && mSongCanvas->IsEnabled() && mSongCanvas->IsRackActive(this);
    const float target = std::max(playing ? 1.0f : 0.0f, std::min(1.0f, mExcitePower));
    //Lights up gradually, dims quicker.
-   mPlayGlow = target > mPlayGlow ? std::min(target, mPlayGlow + ofGetLastFrameTime() / 0.35f) : std::max(target, mPlayGlow - ofGetLastFrameTime() * 4);
+   mPlayGlow = target > mPlayGlow ? std::min(target, mPlayGlow + ofGetLastFrameTime() / 0.22f) : std::max(target, mPlayGlow - ofGetLastFrameTime() * 6);
    if (mPlayGlow > 0.01f)
    {
       ofPushStyle();
