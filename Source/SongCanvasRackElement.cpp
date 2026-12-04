@@ -215,8 +215,8 @@ void SongCanvasRackElement::DrawModule()
    //The whole part lights up while one of its clips plays. Short clips still flash for a moment.
    const bool playing = mRackEnabled && mSongCanvas->IsEnabled() && mSongCanvas->IsRackActive(this);
    const float target = std::max(playing ? 1.0f : 0.0f, std::min(1.0f, mExcitePower));
-   //Lights up gradually, dims quicker.
-   mPlayGlow = target > mPlayGlow ? std::min(target, mPlayGlow + ofGetLastFrameTime() / 0.22f) : std::max(target, mPlayGlow - ofGetLastFrameTime() * 6);
+   //Lights up and dims gradually, at the same speed.
+   mPlayGlow = target > mPlayGlow ? std::min(target, mPlayGlow + ofGetLastFrameTime() / 0.2f) : std::max(target, mPlayGlow - ofGetLastFrameTime() / 0.2f);
    if (mPlayGlow > 0.01f)
    {
       ofPushStyle();
