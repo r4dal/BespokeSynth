@@ -145,7 +145,8 @@ jobs:
             -DBESPOKE_ASIO_SDK_LOCATION="${ASIO_SDK_PATH}" \
             -DBESPOKE_VST2_SDK_LOCATION="${VST2_SDK_PATH}" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
+            -DBESPOKE_USE_PCH=OFF
 
       - name: Configure Linux build
         if: matrix.platform == 'linux'
@@ -157,7 +158,8 @@ jobs:
             -DBESPOKE_PORTABLE=True \
             -DBESPOKE_NIGHTLY=True \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DBESPOKE_USE_PCH=OFF
 
       - name: Build nightly package
         shell: bash
