@@ -1778,6 +1778,22 @@ void SongCanvas::OnTransportAdvanced(float amount)
 
    std::lock_guard lock(mAudioStateMutex);
 
+   //A save made during playback keeps targets switched on. Once everything is loaded, switch them
+   //all off, so that only the clips under the playhead switch them on again below.
+   if (mSwitchOffEnablersAfterLoad && !TheSynth->IsLoadingState())
+   {
+      mSwitchOffEnablersAfterLoad = false;
+      if (IsEnabled())
+      {
+         for (auto* enabler : mEnablers)
+         {
+            //An enabler without clips is left as the user set it.
+            if (!GetAllCanvasElementsOfRack(enabler).empty())
+               enabler->OnExit(nullptr, gTime);
+         }
+      }
+   }
+
    double lookaheadBufferMs = gBufferSizeMs * 2;
    double lookAheadTime;
    double extendedLookaheadTime = TheTransport->GetMeasureTime(gTime + gBufferSizeMs * 5);
@@ -2713,6 +2729,8 @@ void SongCanvas::LoadState(FileStreamIn& in, int rev)
    ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
    mIsLoading = true;
    mLoadingRev = rev;
+   //A copy of this module shares its targets with the original, which may be playing them.
+   mSwitchOffEnablersAfterLoad = !TheSynth->IsDuplicatingModule();
    mLastMsPerBar = -1; //Forces clip lengths to be refreshed once the tempo is known.
    int canvasLayerCount;
 

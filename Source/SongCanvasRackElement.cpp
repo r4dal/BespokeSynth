@@ -212,11 +212,13 @@ void SongCanvasRackElement::DrawModule()
    mExciteDrag = ofLerp(mExciteDrag, mExcitePower, ofGetLastFrameTime() * 12);
    mOutlineThickness = 0.8F + mExciteDrag * 1.2 + mExciteConstant;
 
-   //The whole part lights up while one of its clips plays. Short clips still flash for a moment.
+   //The whole part lights up while one of its clips plays.
    const bool playing = mRackEnabled && mSongCanvas->IsEnabled() && mSongCanvas->IsRackActive(this);
-   const float target = std::max(playing ? 1.0f : 0.0f, std::min(1.0f, mExcitePower));
-   //Lights up gradually, dims quicker.
-   mPlayGlow = target > mPlayGlow ? std::min(target, mPlayGlow + ofGetLastFrameTime() / 0.35f) : std::max(target, mPlayGlow - ofGetLastFrameTime() * 4);
+   //A clip so short that it already ended before being drawn still flashes.
+   if (mPendingFlash && !playing && mRackEnabled)
+      mPlayGlow = 1;
+   mPendingFlash = false;
+   mPlayGlow = StepPlayGlow(mPlayGlow, playing);
    if (mPlayGlow > 0.01f)
    {
       ofPushStyle();

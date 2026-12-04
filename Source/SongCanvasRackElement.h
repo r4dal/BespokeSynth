@@ -33,8 +33,16 @@ public:
    ~SongCanvasRackElement() override = default;
 
    void SetPartName(std::string newName);
+   //The light of a playing rack part or clip, from 0 to 1. It takes as long to come on as to go off.
+   static float StepPlayGlow(float glow, bool playing)
+   {
+      constexpr float kFadeSeconds = 0.1f;
+      const float step = ofGetDeltaTime() / kFadeSeconds;
+      return ofClamp(playing ? glow + step : glow - step, 0, 1);
+   }
    void Excite(float excitePower)
    {
+      mPendingFlash = true;
       if (mExcitePower < excitePower)
          mExcitePower = excitePower;
    } //Make it dance
@@ -131,6 +139,7 @@ private:
    float mExciteDrag{ 0 };
    float mExciteConstant{ 0 };
    float mPlayGlow{ 0 };
+   bool mPendingFlash{ false }; //Something started playing since the last draw.
    double mLastClickTime{ 0 };
    float mLastRenameSize{ -1 };
 
