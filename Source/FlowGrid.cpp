@@ -147,6 +147,14 @@ bool FlowGrid::MouseMoved(float x, float y)
          break;
       }
    }
+   //A click that opens a window, such as the file chooser, never gets its release here. Without this
+   //the element would follow the mouse as if it were still being held.
+   if (mPressed && !mDragging && !juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown())
+   {
+      mPressed = false;
+      mRowCountOnDragStart = -1;
+   }
+
    if (mPressed == true && mStartDragMouse.distanceSquared(ofVec2f(x, y)) > 10)
    {
       mDragging = true;
