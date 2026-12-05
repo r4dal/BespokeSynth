@@ -54,11 +54,11 @@ public:
    void CreateUIControls() override;
    void UpdatePartNameData();
    virtual void OnEnter(SongCanvasNote* element, double time) = 0;
-   virtual void OnProcessTransport() { };
+   virtual void OnProcessTransport(){};
    virtual void OnExit(SongCanvasNote* element, double time) = 0;
    float GetPreferredWidth() const override;
-   virtual void HandleRightClickDropdown(int optionValue) { };
-   virtual std::vector<DropdownListElement> GetRightClickOptions() { return { }; };
+   virtual void HandleRightClickDropdown(int optionValue){};
+   virtual std::vector<DropdownListElement> GetRightClickOptions() { return {}; };
    virtual int GetHighlightedRightClickOption() const { return -1; } //Shown in yellow, -1 for none.
    virtual void DrawRackGraphics() = 0;
    virtual bool NoteOverlapSustain() { return false; } //If overlapping/next to another of the same rack, skip on-exit
@@ -66,40 +66,40 @@ public:
 
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
-   virtual void OnLoadFinish() { }; //Runs after the Song Canvas is fully initialized. Normally this shouldn't be needed, but Ark -> Idiot
+   virtual void OnLoadFinish(){}; //Runs after the Song Canvas is fully initialized. Normally this shouldn't be needed, but Ark -> Idiot
 
    //Canvas stuff
-   virtual void DrawCanvasNoteGraphics(SongCanvasNote* element, ofRectangle rect) { };
-   virtual void SetupCanvasPart(SongCanvasNote* element) { };
-   virtual void DeletedCanvasPart(SongCanvasNote* element) { };
+   virtual void DrawCanvasNoteGraphics(SongCanvasNote* element, ofRectangle rect){};
+   virtual void SetupCanvasPart(SongCanvasNote* element){};
+   virtual void DeletedCanvasPart(SongCanvasNote* element){};
    virtual float GetNotePosQuantizationOverride(SongCanvasNote* element, float input, int context) { return -1; }
    virtual float ConstrainNoteResize(SongCanvasNote* element, float input, bool isStartEdge); //Keeps clips from getting shorter than a 64th.
 
 
    std::string* GetName() { return mElementName; }
    void SetRenameState(bool newState) { mRenameActive = newState; }
-   void OnTimeEvent(double time) override { };
+   void OnTimeEvent(double time) override{};
    void OnClicked(float x, float y, bool right) override;
    bool MouseMoved(float x, float y) override;
    void MouseReleased() override;
-   void ButtonClicked(ClickButton* button, double time) override { };
+   void ButtonClicked(ClickButton* button, double time) override{};
    float GetCenteredElementY(IUIControl* element) const { return (mHeight - element->GetRect(true).height) / 2; }
    float GetCompression() const { return MIN(1, mWidth / GetPreferredWidth()); } //Returns the current scale, in comparison to the preferred size. 1->no comp. 0.5->half comp. 0->infinite comp
    virtual ofVec2f GetOutputPos() const { return { mWidth - GetReservedRightWidth() / 2, mHeight / 2 }; }
-   virtual void OnTempoUpdated() { };
+   virtual void OnTempoUpdated(){};
 
    bool IsRackEnabled() const { return mRackEnabled; }
    virtual void SetRackEnabled(bool enabled) { mRackEnabled = enabled; }
 
    virtual int GetRackNoteFactoryArgs() { return 0; }
-   virtual void SongCanvasOptionsUpdated() { };
+   virtual void SongCanvasOptionsUpdated(){};
 
    int mInternalRackID;
 
 protected:
    void DrawModule() override; //Reserved for base graphics.
 
-   virtual void DrawExtendedBaseGraphics() { };
+   virtual void DrawExtendedBaseGraphics(){};
 
    virtual float GetMinTextSpace() const { return 55; } //Minimum space to reserve for text.
    float const kMaxTextSize{ 200 }; //How much room part name text can occupy before we truncate the excess.
@@ -157,7 +157,7 @@ class SongCanvasAudioRackElement : public SongCanvasRackElement, public IAudioSo
 public:
    SongCanvasAudioRackElement(const std::string& partName, const std::string& internalName, SongCanvas* songCanvas)
    : SongCanvasRackElement(partName, internalName, songCanvas)
-   { }
+   {}
    ~SongCanvasAudioRackElement();
 
    SongCanvasMixer* GetMixer() const { return mMixer; };
@@ -312,12 +312,12 @@ public:
    std::string GetFlowGridElementType() const override { return "partmodenvelope"; };
    static IDrawableModule* Create() { return new SongCanvasRackModEnvelope("Part", nullptr); }
    SongCanvasRackModEnvelope(const std::string& partName, SongCanvas* songCanvas);
-   void OnEnter(SongCanvasNote* element, double time) override { };
-   void OnExit(SongCanvasNote* element, double time) override { };
+   void OnEnter(SongCanvasNote* element, double time) override{};
+   void OnExit(SongCanvasNote* element, double time) override{};
 
    void SetupCanvasPart(SongCanvasNote* element) override;
 
-   void DrawRackGraphics() override { };
+   void DrawRackGraphics() override{};
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
 };
@@ -343,8 +343,8 @@ public:
 
 private:
    PatchCableSource* mKeyerCable{ nullptr };
-   void OnEnter(SongCanvasNote* element, double time) override { };
-   void OnExit(SongCanvasNote* element, double time) override { };
+   void OnEnter(SongCanvasNote* element, double time) override{};
+   void OnExit(SongCanvasNote* element, double time) override{};
    void DrawRackGraphics() override;
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;

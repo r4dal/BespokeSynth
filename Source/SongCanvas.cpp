@@ -2043,9 +2043,7 @@ void SongCanvas::UpdateLoopOffsets(double time)
          const float offset = shift * (looper->GetLoopLength() / numBars);
 
          auto found = std::find_if(mShiftedLoopers.begin(), mShiftedLoopers.end(), [looper](const ShiftedLooper& s)
-                                   {
-                                      return s.looper == looper;
-                                   });
+                                   { return s.looper == looper; });
          if (found == mShiftedLoopers.end())
          {
             const float current = GetLooperOffset(looper);
