@@ -1200,7 +1200,15 @@ void SongCanvas::DropdownUpdated(DropdownList* list, int oldVal, double time)
    {
       std::lock_guard lock(mAudioStateMutex);
       if (mClipBarTarget != nullptr)
-         mClipBarTarget->mLoopStartBar = mClipBarSelection;
+      {
+         std::vector<Looper*> loopers;
+         for (auto* note : GetClipBarClips(mClipBarTarget))
+         {
+            GetClipLoopers(note, loopers);
+            if (!loopers.empty())
+               note->mLoopStartBar = mClipBarSelection;
+         }
+      }
       return;
    }
    if (list == mClipPitchDropdown)
@@ -1668,20 +1676,30 @@ bool SongCanvas::CanvasElementRightClicked(CanvasElement* element, float x, floa
    if (clip == nullptr)
    {
       auto* note = dynamic_cast<SongCanvasNote*>(element);
+      //The choice applies to the whole selection when one of its clips is clicked.
       std::vector<Looper*> loopers;
-      GetClipLoopers(note, loopers);
-      if (loopers.empty())
+      int numBars = 0;
+      int current = -1;
+      bool mixed = false;
+      for (auto* selected : GetClipBarClips(note))
+      {
+         GetClipLoopers(selected, loopers);
+         if (loopers.empty())
+            continue;
+         for (auto* looper : loopers)
+            numBars = std::max({ numBars, looper->GetNumBars(), 1 });
+         mixed = mixed || (current != -1 && current != selected->mLoopStartBar);
+         current = selected->mLoopStartBar;
+      }
+      if (numBars == 0)
          return false;
 
-      int numBars = 1;
-      for (auto* looper : loopers)
-         numBars = std::max(numBars, looper->GetNumBars());
       mClipBarDropdown->Clear();
       mClipBarDropdown->AddLabel("loop: free", 0);
       for (int bar = 1; bar <= numBars; ++bar)
          mClipBarDropdown->AddLabel("loop starts at bar " + ofToString(bar), bar);
       mClipBarTarget = note;
-      mClipBarSelection = note->mLoopStartBar;
+      mClipBarSelection = mixed ? -1 : current; //With -1 any choice counts as a change.
       auto pos = mCanvas->GetPosition(true);
       mClipBarDropdown->SetPosition(pos.x + x, pos.y + y);
       mClipBarDropdown->OnClicked(1, 1, false);
@@ -1696,6 +1714,22 @@ bool SongCanvas::CanvasElementRightClicked(CanvasElement* element, float x, floa
    mClipPitchDropdown->OnClicked(1, 1, false);
    mClipPitchDropdown->SetPosition(-2000, -2000);
    return true;
+}
+
+//The clips that a choice of loop bar on this one applies to.
+std::vector<SongCanvasNote*> SongCanvas::GetClipBarClips(SongCanvasNote* clicked) const
+{
+   if (clicked == nullptr)
+      return {};
+   if (!clicked->GetHighlighted())
+      return { clicked };
+   std::vector<SongCanvasNote*> clips;
+   for (auto* element : mCanvas->GetElements())
+   {
+      if (element->GetHighlighted())
+         clips.push_back(static_cast<SongCanvasNote*>(element));
+   }
+   return clips;
 }
 
 //Gets all the canvas elements which have said rack as a parent.

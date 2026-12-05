@@ -431,6 +431,7 @@ private:
    void SetLooperOffset(Looper* looper, float offset, double time);
    float GetLooperOffset(Looper* looper) const;
    void GetClipLoopers(SongCanvasNote* clip, std::vector<Looper*>& loopers) const;
+   std::vector<SongCanvasNote*> GetClipBarClips(SongCanvasNote* clicked) const;
    std::vector<ShiftedLooper> mShiftedLoopers;
    std::vector<Looper*> mLooperScratch; //Audio thread only.
    DropdownList* mClipBarDropdown{ nullptr };
