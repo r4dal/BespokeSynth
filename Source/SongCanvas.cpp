@@ -98,6 +98,7 @@ void SongCanvas::Exit()
       TheTransport->RemoveListener(this);
       for (auto* enabler : mEnablers)
          enabler->ReleaseFade(gTime);
+      ReleaseLoopOffsets(gTime);
       mEnablers.clear();
       mFadeDragClip = nullptr;
       for (auto* rack : GetAllRackElements())
