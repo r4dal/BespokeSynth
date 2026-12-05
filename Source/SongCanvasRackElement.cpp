@@ -12,6 +12,8 @@
 /// This means that you only really need to mostly work on the Rack Elements for new behavior! <>]
 
 #include "ModularSynth.h"
+#include "GroupControl.h"
+#include "Looper.h"
 #include "SongCanvas.h"
 #include "UserPrefs.h"
 #include "SongCanvasRackSampler.h"
@@ -526,6 +528,37 @@ std::vector<DropdownListElement> SongCanvasRackEnabler::GetRightClickOptions()
    }
    return options;
 }
+namespace
+{
+   void CollectLoopers(IClickable* target, std::vector<Looper*>& loopers, int depth)
+   {
+      auto* control = dynamic_cast<IUIControl*>(target);
+      if (control == nullptr)
+         return;
+      IDrawableModule* module = control->GetModuleParent();
+      if (module == nullptr || module->IsDeleted())
+         return;
+      if (auto* looper = dynamic_cast<Looper*>(module))
+      {
+         if (std::find(loopers.begin(), loopers.end(), looper) == loopers.end())
+            loopers.push_back(looper);
+      }
+      else if (depth < 8 && dynamic_cast<GroupControl*>(module) != nullptr) //The limit guards against groups that control each other.
+      {
+         for (auto* source : module->GetPatchCableSources())
+         {
+            for (auto* cable : source->GetPatchCables())
+               CollectLoopers(cable->GetTarget(), loopers, depth + 1);
+         }
+      }
+   }
+}
+void SongCanvasRackEnabler::GetLoopers(std::vector<Looper*>& loopers) const
+{
+   loopers.clear();
+   for (auto* cable : mEnablerCable->GetPatchCables())
+      CollectLoopers(cable->GetTarget(), loopers, 0);
+}
 FloatSlider* SongCanvasRackEnabler::GetFadeSlider() const
 {
    return dynamic_cast<FloatSlider*>(mFadeCable->GetTarget());
@@ -596,7 +629,7 @@ void SongCanvasRackEnabler::SetColorIndex(int index)
 }
 void SongCanvasRackEnabler::AssignUnusedColor()
 {
-   std::array<int, kNumColors> useCount{};
+   std::array<int, kNumColors> useCount{ };
    for (auto* rack : mSongCanvas->GetAllRackElements())
    {
       auto* other = dynamic_cast<SongCanvasRackEnabler*>(rack);
@@ -720,6 +753,8 @@ void SongCanvasRackEnabler::DrawCanvasNoteGraphics(SongCanvasNote* element, ofRe
 {
    if (CanFade())
       mSongCanvas->DrawClipFades(element, rect);
+   if (!mEnablerInverted)
+      mSongCanvas->DrawClipLoopBar(element, rect);
 
    if (mEnablerInverted)
    {

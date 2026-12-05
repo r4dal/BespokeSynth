@@ -59,6 +59,7 @@ class SongCanvasRackEnabler;
 struct SongCanvasCrossfades;
 class SongCanvasRackElement;
 class SongCanvasAudioRackElement;
+class Looper;
 class SongCanvas : public IAudioSource,
                    public IDrawableModule,
                    public ICanvasListener,
@@ -91,7 +92,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 17; }
+   int GetModuleSaveStateRev() const override { return 18; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -142,6 +143,7 @@ public:
 
    //Timeline playback
    std::recursive_mutex& GetAudioStateMutex() const { return mAudioStateMutex; }
+   void DrawClipLoopBar(SongCanvasNote* clip, const ofRectangle& rect) const;
    //Playhead position, in measures from the start of the canvas, for a sample of the current audio buffer.
    //Returns false if the playhead isn't moving.
    bool GetPlayheadMeasures(int sampleOffset, double& measures) const;
@@ -290,7 +292,7 @@ private:
    Canvas* mCanvas{ nullptr };
    FloatSlider* mMeasureSlider{ nullptr };
    FloatSlider* mTransportSlider{ nullptr };
-   std::vector<ofColor> mRowColors{};
+   std::vector<ofColor> mRowColors{ };
    ClickButton* mResetButton{ nullptr };
    ClickButton* mPlayPauseButton{ nullptr };
    ClickButton* mSyncButton{ nullptr };
@@ -397,15 +399,15 @@ private:
       return LayersListWidthSize;
    }
 
-   std::vector<SongCanvasNote*> mActiveElements{};
+   std::vector<SongCanvasNote*> mActiveElements{ };
 
-   std::array<TextEntry*, MaxLayers> mLayerNameTextbox = {};
-   std::array<Checkbox*, MaxLayers> mLayerEnableCheckbox = {};
-   std::array<ClickButton*, MaxLayers> mLayerSettingsButton = {};
+   std::array<TextEntry*, MaxLayers> mLayerNameTextbox = { };
+   std::array<Checkbox*, MaxLayers> mLayerEnableCheckbox = { };
+   std::array<ClickButton*, MaxLayers> mLayerSettingsButton = { };
 
-   std::vector<SongCanvasLayer> seqLayers{};
-   std::vector<SongCanvasLayer> layerBuffer{}; //The reason for this is clumsy <>3
-   std::vector<SongCanvasNote*> mPostCanvasDrawRequests{};
+   std::vector<SongCanvasLayer> seqLayers{ };
+   std::vector<SongCanvasLayer> layerBuffer{ }; //The reason for this is clumsy <>3
+   std::vector<SongCanvasNote*> mPostCanvasDrawRequests{ };
 
    ClickButton* mRackAddNewButton{ nullptr };
 
@@ -413,6 +415,27 @@ private:
    DropdownList* mRackElementRightClickDropdown{ nullptr };
    DropdownList* mLayerDropdownOptions{ nullptr };
    DropdownList* mClipPitchDropdown{ nullptr };
+
+   //Enabler clips can choose the bar their loopers start on, by changing the looper offset while they play.
+   struct ShiftedLooper
+   {
+      Looper* looper;
+      float restoreOffset;
+      float setOffset;
+      float wantedOffset;
+      bool wanted;
+   };
+   void UpdateLoopOffsets(double time);
+   void ReleaseLoopOffsets(double time);
+   void ResetLoopOffsetsAfterLoad(double time);
+   void SetLooperOffset(Looper* looper, float offset, double time);
+   float GetLooperOffset(Looper* looper) const;
+   void GetClipLoopers(SongCanvasNote* clip, std::vector<Looper*>& loopers) const;
+   std::vector<ShiftedLooper> mShiftedLoopers;
+   std::vector<Looper*> mLooperScratch; //Audio thread only.
+   DropdownList* mClipBarDropdown{ nullptr };
+   SongCanvasNote* mClipBarTarget{ nullptr };
+   int mClipBarSelection{ 0 };
 
    //Reordering layers by dragging their grip.
    int GetLayerAt(float y) const; //Closest layer to a height within the module.
@@ -522,7 +545,7 @@ private:
    float mMixerDrawCompression{ 1.0f }; //0, width 0, 1
    double mLastMsPerBar = -1;
    int mLoadingRev{ 0 };
-   std::vector<SongCanvasNote*> mAudioNotes{};
+   std::vector<SongCanvasNote*> mAudioNotes{ };
    SongCanvasNote* mLastClickedNote{ nullptr };
    double mLastClickedNoteTime = 0;
 
@@ -530,13 +553,13 @@ private:
    bool mSwitchOffEnablersAfterLoad{ false };
    bool mLoopQueued{ false };
 
-   std::vector<SongCanvasMixer*> mMixers{};
-   std::vector<SongCanvasAudioRackElement*> mAudioRacks{};
+   std::vector<SongCanvasMixer*> mMixers{ };
+   std::vector<SongCanvasAudioRackElement*> mAudioRacks{ };
 
    mutable std::recursive_mutex mAudioStateMutex;
 
    //Need to destroy a multithreaded object, dump it here!
-   std::vector<SongCanvasMixer*> mMixerDisposalQueue{};
+   std::vector<SongCanvasMixer*> mMixerDisposalQueue{ };
 
    //Expert variables (Unused)
    bool expertPanelEnabled{ false };

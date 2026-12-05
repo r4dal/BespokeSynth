@@ -51,6 +51,7 @@ CanvasElement* SongCanvasNote::CreateDuplicate() const
    element->mOffset = mOffset;
    element->mLength = mLength;
    element->mFactoryArgs = mFactoryArgs;
+   element->mLoopStartBar = mLoopStartBar;
    element->mFadeIn = mFadeIn;
    element->mFadeOut = mFadeOut;
    element->mFadeInPoint = mFadeInPoint;
@@ -304,6 +305,7 @@ void SongCanvasNote::SaveState(FileStreamOut& out)
    out << mFadeInShape;
    out << mFadeOutPoint;
    out << mFadeOutShape;
+   out << mLoopStartBar;
 }
 
 void SongCanvasNote::LoadState(FileStreamIn& in)
@@ -318,6 +320,8 @@ void SongCanvasNote::LoadState(FileStreamIn& in)
       in >> mFadeOutPoint;
       in >> mFadeOutShape;
    }
+   if (mSongCanvas->GetLoadingRev() >= 18)
+      in >> mLoopStartBar;
 }
 
 void SongCanvasNote::SaveBaseState(FileStreamOut& out)

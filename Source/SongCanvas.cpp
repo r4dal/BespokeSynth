@@ -34,6 +34,7 @@
 //
 
 #include "SongCanvas.h"
+#include "Looper.h"
 #include "ModularSynth.h"
 #include "Profiler.h"
 #include "SongCanvasMixer.h"
@@ -199,6 +200,9 @@ void SongCanvas::CreateUIControls()
    for (int semitones = 12; semitones >= -12; --semitones)
       mClipPitchDropdown->AddLabel("pitch " + std::string(semitones > 0 ? "+" : "") + ofToString(semitones), 48 + semitones);
    mClipPitchDropdown->SetCableTargetable(false);
+
+   mClipBarDropdown = new DropdownList(this, "clip loop bar", -100, -100, &mClipBarSelection);
+   mClipBarDropdown->SetCableTargetable(false);
 
    int headerYOffset = 8;
    int mHeaderOffset = 4;
@@ -1191,6 +1195,13 @@ void SongCanvas::FloatSliderUpdated(FloatSlider* slider, float oldVal, double ti
 
 void SongCanvas::DropdownUpdated(DropdownList* list, int oldVal, double time)
 {
+   if (list == mClipBarDropdown)
+   {
+      std::lock_guard lock(mAudioStateMutex);
+      if (mClipBarTarget != nullptr)
+         mClipBarTarget->mLoopStartBar = mClipBarSelection;
+      return;
+   }
    if (list == mClipPitchDropdown)
    {
       auto* clip = dynamic_cast<SongCanvasNoteSampler*>(mClipPitchTarget);
@@ -1616,6 +1627,8 @@ void SongCanvas::ElementRemoved(CanvasElement* element)
    SongCanvasNote* sElement = dynamic_cast<SongCanvasNote*>(element);
    if (mClipPitchTarget == sElement)
       mClipPitchTarget = nullptr;
+   if (mClipBarTarget == sElement)
+      mClipBarTarget = nullptr;
    if (mFadeDragClip == sElement)
       mFadeDragClip = nullptr;
    if (mCutClip == sElement)
@@ -1652,7 +1665,28 @@ bool SongCanvas::CanvasElementRightClicked(CanvasElement* element, float x, floa
 {
    auto* clip = dynamic_cast<SongCanvasNoteSampler*>(element);
    if (clip == nullptr)
-      return false;
+   {
+      auto* note = dynamic_cast<SongCanvasNote*>(element);
+      std::vector<Looper*> loopers;
+      GetClipLoopers(note, loopers);
+      if (loopers.empty())
+         return false;
+
+      int numBars = 1;
+      for (auto* looper : loopers)
+         numBars = std::max(numBars, looper->GetNumBars());
+      mClipBarDropdown->Clear();
+      mClipBarDropdown->AddLabel("loop: free", 0);
+      for (int bar = 1; bar <= numBars; ++bar)
+         mClipBarDropdown->AddLabel("loop starts at bar " + ofToString(bar), bar);
+      mClipBarTarget = note;
+      mClipBarSelection = note->mLoopStartBar;
+      auto pos = mCanvas->GetPosition(true);
+      mClipBarDropdown->SetPosition(pos.x + x, pos.y + y);
+      mClipBarDropdown->OnClicked(1, 1, false);
+      mClipBarDropdown->SetPosition(-2000, -2000);
+      return true;
+   }
 
    mClipPitchTarget = clip;
    mClipPitchSelection = clip->mPitch;
@@ -1736,6 +1770,7 @@ void SongCanvas::OnReset()
    mActiveElements.clear();
    for (auto* enabler : mEnablers)
       enabler->ReleaseFade(gTime);
+   ReleaseLoopOffsets(gTime);
 }
 
 void SongCanvas::OnTransportAdvanced(float amount)
@@ -1761,6 +1796,7 @@ void SongCanvas::OnTransportAdvanced(float amount)
             if (!GetAllCanvasElementsOfRack(enabler).empty())
                enabler->OnExit(nullptr, gTime);
          }
+         ResetLoopOffsetsAfterLoad(gTime);
       }
    }
 
@@ -1954,6 +1990,164 @@ void SongCanvas::OnTransportAdvanced(float amount)
 
    //After clips have exited, so that things are switched off before their level is put back.
    UpdateFades(gTime);
+   UpdateLoopOffsets(gTime);
+}
+
+void SongCanvas::GetClipLoopers(SongCanvasNote* clip, std::vector<Looper*>& loopers) const
+{
+   loopers.clear();
+   if (clip == nullptr)
+      return;
+   auto* enabler = dynamic_cast<SongCanvasRackEnabler*>(clip->GetRackElement());
+   if (enabler != nullptr && !enabler->mEnablerInverted)
+      enabler->GetLoopers(loopers);
+}
+
+float SongCanvas::GetLooperOffset(Looper* looper) const
+{
+   auto* control = looper->FindUIControl("offset", false);
+   return control != nullptr ? control->GetValue() : 0;
+}
+
+void SongCanvas::SetLooperOffset(Looper* looper, float offset, double time)
+{
+   if (auto* control = looper->FindUIControl("offset", false))
+      control->SetValue(offset, time);
+}
+
+//Shifts loopers by whole bars, so that a clip starts them on its chosen bar wherever it is placed.
+void SongCanvas::UpdateLoopOffsets(double time)
+{
+   for (auto& shifted : mShiftedLoopers)
+      shifted.wanted = false;
+
+   //A looper follows the transport. This is how many measures that is ahead of the canvas.
+   const double canvasStart = mLocalMode ? std::round(TheTransport->GetMeasureTime(time) - mTime) : mMeasureStart;
+   const double canvasLength = GetCanvasLengthInMeasures();
+
+   //Later clips come last, so they win when two share a looper.
+   for (auto* clip : mActiveElements)
+   {
+      if (clip->mLoopStartBar <= 0)
+         continue;
+      GetClipLoopers(clip, mLooperScratch);
+      const int startMeasure = static_cast<int>(std::floor(canvasStart + clip->GetStart() * canvasLength + .001));
+      for (auto* looper : mLooperScratch)
+      {
+         const int numBars = looper->GetNumBars();
+         if (numBars <= 0)
+            continue;
+         int shift = (clip->mLoopStartBar - 1 - startMeasure) % numBars;
+         if (shift < 0)
+            shift += numBars;
+         const float offset = shift * (looper->GetLoopLength() / numBars);
+
+         auto found = std::find_if(mShiftedLoopers.begin(), mShiftedLoopers.end(), [looper](const ShiftedLooper& s)
+                                   {
+                                      return s.looper == looper;
+                                   });
+         if (found == mShiftedLoopers.end())
+         {
+            const float current = GetLooperOffset(looper);
+            mShiftedLoopers.push_back({ looper, current, current, offset, true });
+         }
+         else
+         {
+            found->wantedOffset = offset;
+            found->wanted = true;
+         }
+      }
+   }
+
+   for (size_t i = 0; i < mShiftedLoopers.size();)
+   {
+      auto& shifted = mShiftedLoopers[i];
+      const bool gone = shifted.looper->IsDeleted();
+      if (!gone && shifted.wanted)
+      {
+         //Only set on a change, so that the offset can still be moved by hand in between.
+         if (shifted.setOffset != shifted.wantedOffset)
+         {
+            SetLooperOffset(shifted.looper, shifted.wantedOffset, time);
+            shifted.setOffset = GetLooperOffset(shifted.looper);
+            shifted.wantedOffset = shifted.setOffset;
+         }
+         ++i;
+         continue;
+      }
+      if (!gone && GetLooperOffset(shifted.looper) == shifted.setOffset)
+         SetLooperOffset(shifted.looper, shifted.restoreOffset, time);
+      mShiftedLoopers.erase(mShiftedLoopers.begin() + i);
+   }
+}
+
+void SongCanvas::ReleaseLoopOffsets(double time)
+{
+   for (auto& shifted : mShiftedLoopers)
+   {
+      if (!shifted.looper->IsDeleted() && GetLooperOffset(shifted.looper) == shifted.setOffset)
+         SetLooperOffset(shifted.looper, shifted.restoreOffset, time);
+   }
+   mShiftedLoopers.clear();
+}
+
+//A save made during playback keeps loopers shifted, so put those that clips shift back to no offset.
+void SongCanvas::ResetLoopOffsetsAfterLoad(double time)
+{
+   std::vector<Looper*> loopers;
+   for (auto* clip : mAudioNotes)
+   {
+      if (clip->mLoopStartBar <= 0)
+         continue;
+      GetClipLoopers(clip, loopers);
+      for (auto* looper : loopers)
+         SetLooperOffset(looper, 0, time);
+   }
+}
+
+//A small label on enabler clips of loopers: the chosen starting bar, or else the bar each loop length would be on.
+void SongCanvas::DrawClipLoopBar(SongCanvasNote* clip, const ofRectangle& rect) const
+{
+   std::vector<Looper*> loopers;
+   GetClipLoopers(clip, loopers);
+   if (loopers.empty())
+      return;
+
+   std::string label;
+   bool offBeat = false;
+   if (clip->mLoopStartBar > 0)
+      label = "bar " + ofToString(clip->mLoopStartBar);
+   else if (!mLocalMode) //With local time, where the clip falls in the loops isn't known in advance.
+   {
+      const int startMeasure = static_cast<int>(std::floor(mMeasureStart + clip->GetStart() * GetCanvasLengthInMeasures() + .001));
+      std::vector<int> lengths;
+      for (auto* looper : loopers)
+      {
+         const int numBars = looper->GetNumBars();
+         if (numBars <= 1 || std::find(lengths.begin(), lengths.end(), numBars) != lengths.end())
+            continue;
+         lengths.push_back(numBars);
+         const int bar = ((startMeasure % numBars) + numBars) % numBars + 1;
+         offBeat = offBeat || bar != 1;
+         label += (label.empty() ? "" : " ") + ofToString(bar) + "/" + ofToString(numBars);
+      }
+   }
+   if (label.empty())
+      return;
+
+   const float width = GetStringWidth(label, 8) + 4;
+   if (width > rect.width - 2 || rect.height < 12)
+      return;
+   ofPushStyle();
+   ofFill();
+   ofSetColor(0, 0, 0, 140);
+   ofRect(ofRectangle(rect.x + rect.width - width - 1, rect.y + rect.height - 10, width, 9), 1);
+   if (offBeat)
+      ofSetColor(255, 130, 90);
+   else
+      ofSetColor(230, 230, 230);
+   DrawTextNormal(label, rect.x + rect.width - width + 1, rect.y + rect.height - 3, 8);
+   ofPopStyle();
 }
 
 //Fades the values that enablers are connected to, while a clip with fades is playing.

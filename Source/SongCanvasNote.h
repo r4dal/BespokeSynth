@@ -38,6 +38,7 @@ public:
    ofColor mCurrentColor;
    ofColor mCurrentColorGrad;
    bool mDarkText{ false }; //For clips too light to carry white text.
+   int mLoopStartBar{ 0 }; //The bar that loopers start on in this enabler clip, counted from 1. 0 leaves them alone.
 
    //Fades at both ends of the clip, for clips that fade a sound or a value. Their length is in seconds for sampler
    //clips, whose audio has a fixed length, and in measures for the others.
