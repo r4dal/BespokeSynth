@@ -59,6 +59,7 @@ class SongCanvasRackEnabler;
 struct SongCanvasCrossfades;
 class SongCanvasRackElement;
 class SongCanvasAudioRackElement;
+class Looper;
 class SongCanvas : public IAudioSource,
                    public IDrawableModule,
                    public ICanvasListener,
@@ -91,7 +92,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 17; }
+   int GetModuleSaveStateRev() const override { return 18; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -142,6 +143,7 @@ public:
 
    //Timeline playback
    std::recursive_mutex& GetAudioStateMutex() const { return mAudioStateMutex; }
+   void DrawClipLoopBar(SongCanvasNote* clip, const ofRectangle& rect) const;
    //Playhead position, in measures from the start of the canvas, for a sample of the current audio buffer.
    //Returns false if the playhead isn't moving.
    bool GetPlayheadMeasures(int sampleOffset, double& measures) const;
@@ -413,6 +415,27 @@ private:
    DropdownList* mRackElementRightClickDropdown{ nullptr };
    DropdownList* mLayerDropdownOptions{ nullptr };
    DropdownList* mClipPitchDropdown{ nullptr };
+
+   //Enabler clips can choose the bar their loopers start on, by changing the looper offset while they play.
+   struct ShiftedLooper
+   {
+      Looper* looper;
+      float restoreOffset;
+      float setOffset;
+      float wantedOffset;
+      bool wanted;
+   };
+   void UpdateLoopOffsets(double time);
+   void ReleaseLoopOffsets(double time);
+   void ResetLoopOffsetsAfterLoad(double time);
+   void SetLooperOffset(Looper* looper, float offset, double time);
+   float GetLooperOffset(Looper* looper) const;
+   void GetClipLoopers(SongCanvasNote* clip, std::vector<Looper*>& loopers) const;
+   std::vector<ShiftedLooper> mShiftedLoopers;
+   std::vector<Looper*> mLooperScratch; //Audio thread only.
+   DropdownList* mClipBarDropdown{ nullptr };
+   SongCanvasNote* mClipBarTarget{ nullptr };
+   int mClipBarSelection{ 0 };
 
    //Reordering layers by dragging their grip.
    int GetLayerAt(float y) const; //Closest layer to a height within the module.

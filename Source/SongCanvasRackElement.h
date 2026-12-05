@@ -13,6 +13,7 @@ class SongCanvasMixer;
 class SongCanvasRackSampler;
 class PatchCableSource;
 class FloatSlider;
+class Looper;
 
 class SongCanvasRackFactory : public FlowGridElementFactory
 {
@@ -228,6 +229,9 @@ public:
    static constexpr int kNumColors = 15;
    void SetColorIndex(int index);
    void AssignUnusedColor(); //Picks the palette colour used by the fewest other enablers.
+   //The loopers switched or changed by the on/off output, directly or through group controls.
+   void GetLoopers(std::vector<Looper*>& loopers) const;
+
    bool HasDarkColor() const;
    bool HasLightColor() const;
    int GetHighlightedRightClickOption() const override;
