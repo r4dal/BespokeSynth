@@ -2015,14 +2015,14 @@ void SongCanvas::SetLooperOffset(Looper* looper, float offset, double time)
       control->SetValue(offset, time);
 }
 
-//Shifts loopers by whole bars, so that a clip starts them on its chosen bar wherever it is placed.
+//Shifts loopers so that their chosen bar starts exactly where the clip does, wherever it is placed.
 void SongCanvas::UpdateLoopOffsets(double time)
 {
    for (auto& shifted : mShiftedLoopers)
       shifted.wanted = false;
 
    //A looper follows the transport. This is how many measures that is ahead of the canvas.
-   const double canvasStart = mLocalMode ? std::round(TheTransport->GetMeasureTime(time) - mTime) : mMeasureStart;
+   const double canvasStart = mLocalMode ? TheTransport->GetMeasureTime(time) - mTime : mMeasureStart;
    const double canvasLength = GetCanvasLengthInMeasures();
 
    //Later clips come last, so they win when two share a looper.
@@ -2031,16 +2031,16 @@ void SongCanvas::UpdateLoopOffsets(double time)
       if (clip->mLoopStartBar <= 0)
          continue;
       GetClipLoopers(clip, mLooperScratch);
-      const int startMeasure = static_cast<int>(std::floor(canvasStart + clip->GetStart() * canvasLength + .001));
+      const double clipStart = canvasStart + clip->GetStart() * canvasLength;
       for (auto* looper : mLooperScratch)
       {
          const int numBars = looper->GetNumBars();
          if (numBars <= 0)
             continue;
-         int shift = (clip->mLoopStartBar - 1 - startMeasure) % numBars;
+         double shift = std::fmod(clip->mLoopStartBar - 1 - clipStart, numBars);
          if (shift < 0)
             shift += numBars;
-         const float offset = shift * (looper->GetLoopLength() / numBars);
+         const float offset = static_cast<float>(shift / numBars * looper->GetLoopLength());
 
          const auto isThisLooper = [looper](const ShiftedLooper& s)
          {
@@ -2067,7 +2067,11 @@ void SongCanvas::UpdateLoopOffsets(double time)
       if (!gone && shifted.wanted)
       {
          //Only set on a change, so that the offset can still be moved by hand in between.
-         if (shifted.setOffset != shifted.wantedOffset)
+         //With local time the position jitters slightly, so small differences are ignored there.
+         const float length = static_cast<float>(shifted.looper->GetLoopLength());
+         const float difference = std::abs(shifted.setOffset - shifted.wantedOffset);
+         const float tolerance = mLocalMode ? length * .001f : 1;
+         if (std::min(difference, length - difference) > tolerance)
          {
             SetLooperOffset(shifted.looper, shifted.wantedOffset, time);
             shifted.setOffset = GetLooperOffset(shifted.looper);
@@ -2120,7 +2124,7 @@ void SongCanvas::DrawClipLoopBar(SongCanvasNote* clip, const ofRectangle& rect) 
       label = "bar " + ofToString(clip->mLoopStartBar);
    else if (!mLocalMode) //With local time, where the clip falls in the loops isn't known in advance.
    {
-      const int startMeasure = static_cast<int>(std::floor(mMeasureStart + clip->GetStart() * GetCanvasLengthInMeasures() + .001));
+      const double clipStart = mMeasureStart + clip->GetStart() * GetCanvasLengthInMeasures();
       std::vector<int> lengths;
       for (auto* looper : loopers)
       {
@@ -2128,9 +2132,15 @@ void SongCanvas::DrawClipLoopBar(SongCanvasNote* clip, const ofRectangle& rect) 
          if (numBars <= 1 || std::find(lengths.begin(), lengths.end(), numBars) != lengths.end())
             continue;
          lengths.push_back(numBars);
-         const int bar = ((startMeasure % numBars) + numBars) % numBars + 1;
-         offBeat = offBeat || bar != 1;
-         label += (label.empty() ? "" : " ") + ofToString(bar) + "/" + ofToString(numBars);
+         double position = std::fmod(clipStart, numBars); //In bars from the start of the loop.
+         if (position < 0)
+            position += numBars;
+         if (position > numBars - .005)
+            position = 0;
+         offBeat = offBeat || position > .005;
+         const bool wholeBar = std::abs(position - std::round(position)) < .005;
+         const std::string bar = wholeBar ? ofToString(static_cast<int>(std::round(position)) + 1) : ofToString(position + 1, 2);
+         label += (label.empty() ? "" : " ") + bar + "/" + ofToString(numBars);
       }
    }
    if (label.empty())
