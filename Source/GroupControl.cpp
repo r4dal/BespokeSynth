@@ -131,12 +131,7 @@ void GroupControl::LoadLayout(const ofxJSONElement& moduleInfo)
             control = dynamic_cast<IUIControl*>(TheSynth->FindTargetInDuplicate(controlPath)); //only connect within the copies, so we don't take controls away from the original
          else if (!controlPath.empty())
             control = TheSynth->FindUIControl(controlPath);
-         //Connect before listing the output, or PostRepatch() takes it for a new connection on the
-         //free output and adds an empty one after every connection.
-         PatchCableSource* cable = new PatchCableSource(this, kConnectionType_Modulator);
-         AddPatchCableSource(cable);
-         cable->SetTarget(control);
-         mControlCables.push_back(cable);
+         AddControlCable(control);
       }
       catch (Json::LogicError& e)
       {
@@ -153,10 +148,11 @@ void GroupControl::SetUpFromSaveData()
 {
 }
 
-PatchCableSource* GroupControl::AddControlCable()
+PatchCableSource* GroupControl::AddControlCable(IUIControl* target /*= nullptr*/)
 {
    PatchCableSource* cable = new PatchCableSource(this, kConnectionType_Modulator);
    AddPatchCableSource(cable);
+   cable->SetTarget(target); //before adding to mControlCables, so PostRepatch() doesn't treat it as the free output getting connected and add another
    mControlCables.push_back(cable);
    return cable;
 }
@@ -165,8 +161,7 @@ void GroupControl::LoadState(FileStreamIn& in, int rev)
 {
    IDrawableModule::LoadState(in, rev);
 
-   //Drop the outputs that ended up empty, leaving one free output at the end. This happens to copies, which
-   //don't keep connections to the original's controls, and to patches saved with surplus empty outputs.
+   //drop outputs that ended up empty, leaving one free output at the end
    for (int i = (int)mControlCables.size() - 2; i >= 0; --i)
    {
       if (mControlCables[i]->GetTarget() == nullptr)
