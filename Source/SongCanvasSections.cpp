@@ -31,6 +31,7 @@
 namespace
 {
    constexpr float kSectionTextSize = 10;
+   constexpr float kSectionHandleWidth = 6; //Drags the marker. The rest of its tag lets clicks through.
    constexpr size_t kMaxSectionNameLength = 8; //Even the widest name of this length fits the slider.
 
    //A text entry that stops at the longest section name.
@@ -189,7 +190,7 @@ ofRectangle SongCanvas::GetSectionTagRect(int index) const
    const float canvasRight = canvasLeft + mCanvas->GetWidth();
    if (left < canvasLeft - 1 || left >= canvasRight - 4)
       return ofRectangle(0, 0, 0, 0);
-   float right = std::min(left + GetStringWidth(mSections[index].name, kSectionTextSize) + 8, canvasRight);
+   float right = std::min(left + GetStringWidth(mSections[index].name, kSectionTextSize) + kSectionHandleWidth + 6, canvasRight);
    if (index + 1 < static_cast<int>(mSections.size()))
       right = std::min(right, GetMeasureX(mSections[index + 1].bar) - 1);
    return ofRectangle(left, mCanvas->GetPosition(true).y - 15, std::max(right - left, 4.0f), 14);
@@ -222,17 +223,17 @@ void SongCanvas::DrawSections(float canvasFoot)
       ofSetColor(40, 32, 0, 220);
       ofRect(tag, 2);
       ofSetColor(marker);
-      ofLine(tag.x, tag.y, tag.x, tag.y + tag.height);
+      ofRect(tag.x, tag.y, std::min(tag.width, kSectionHandleWidth), tag.height, 1);
       std::string name = mSections[i].name;
-      while (!name.empty() && GetStringWidth(name, kSectionTextSize) > tag.width - 4)
+      while (!name.empty() && GetStringWidth(name, kSectionTextSize) > tag.width - kSectionHandleWidth - 4)
          name.pop_back();
-      DrawTextNormal(name, tag.x + 3, tag.y + 11, kSectionTextSize);
+      DrawTextNormal(name, tag.x + kSectionHandleWidth + 3, tag.y + 11, kSectionTextSize);
    }
    ofPopStyle();
    mSectionNameEntry->Draw();
 }
 
-//Pressing a tag jumps to its section, or moves it when dragged. Right-clicking the bar opens a menu.
+//Dragging the handle of a marker moves it, and clicking it jumps there. Right-clicking the bar opens a menu.
 bool SongCanvas::SectionsClicked(float x, float y, bool right)
 {
    std::lock_guard lock(mAudioStateMutex);
@@ -242,7 +243,8 @@ bool SongCanvas::SectionsClicked(float x, float y, bool right)
    int section = GetSectionTagAt(x, y);
    if (!right)
    {
-      if (section == -1)
+      //Anywhere else, the measure bar moves the playhead as usual.
+      if (section == -1 || x > GetSectionTagRect(section).x + kSectionHandleWidth)
          return false;
       mDraggedSection = section;
       mSectionDragged = false;
