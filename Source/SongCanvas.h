@@ -174,6 +174,8 @@ public:
       //   return MAX(base, mUserPreferredHeight);
       return base;
    }
+   //An enabler of a playing clip, other than the given one, that is connected to this control.
+   SongCanvasRackEnabler* GetOtherPlayingEnabler(IUIControl* control, const SongCanvasNote* exiting) const;
    bool IsRackActive(SongCanvasRackElement* rackPart) const; //True if there's a part on the canvas with the same rack that is currently playing.
    void onFlowGridResize(float newBoundsX, float newBoundsY, float oldBoundsX, float oldBoundsY) override;
    void onFlowGridNewSelection(FlowGridElement* element) override;

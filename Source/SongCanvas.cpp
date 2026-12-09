@@ -1798,11 +1798,13 @@ void SongCanvas::UserUpdatedCanvasTimeline(float newLoopMin, float newLoopMax)
 void SongCanvas::OnReset()
 {
    std::lock_guard lock(mAudioStateMutex);
-   for (auto el : mActiveElements)
+   //One at a time, so that the last clip driving a control switches it off.
+   while (!mActiveElements.empty())
    {
+      auto* el = mActiveElements.front();
       el->GetRackElement()->OnExit(el, gTime);
+      mActiveElements.erase(mActiveElements.begin());
    }
-   mActiveElements.clear();
    for (auto* enabler : mEnablers)
       enabler->ReleaseFade(gTime);
    ReleaseLoopOffsets(gTime);
@@ -1967,26 +1969,22 @@ void SongCanvas::OnTransportAdvanced(float amount)
          {
             if (cL[i]->GetStart() <= mCanvasRelativeTime && cL[i]->GetEnd() > mCanvasRelativeTime)
             {
-               if (!IsCanvasElementActive(cL[i]) & seqLayers[cL[i]->mRow].enabled & cL[i]->GetRackElement()->IsRackEnabled())
+               if (seqLayers[cL[i]->mRow].enabled && cL[i]->GetRackElement()->IsRackEnabled())
                {
-                  double evTime = GetEventTime(lookAheadTime, mCanvasRelativeTime, cL[i]->GetStart());
-                  mActiveElements.push_back(cL[i]);
-                  cL[i]->GetRackElement()->OnEnter(cL[i], evTime);
-               }
-               if (seqLayers[cL[i]->mRow].enabled & cL[i]->GetRackElement()->IsRackEnabled())
-                  cL[i]->GetRackElement()->OnProcessTransport();
-               else
-               {
-                  double evTime = GetEventTime(lookAheadTime, mCanvasRelativeTime, cL[i]->GetEnd());
-                  cL[i]->GetRackElement()->OnExit(cL[i], evTime);
-
-                  for (int mAE = 0; mAE < mActiveElements.size(); ++mAE)
+                  if (!IsCanvasElementActive(cL[i]))
                   {
-                     if (mActiveElements[mAE] == cL[i])
-                     {
-                        mActiveElements.erase(mActiveElements.begin() + mAE);
-                     }
+                     double evTime = GetEventTime(lookAheadTime, mCanvasRelativeTime, cL[i]->GetStart());
+                     mActiveElements.push_back(cL[i]);
+                     cL[i]->GetRackElement()->OnEnter(cL[i], evTime);
                   }
+                  cL[i]->GetRackElement()->OnProcessTransport();
+               }
+               else if (IsCanvasElementActive(cL[i]))
+               {
+                  //Its layer or part was just switched off. Only exit once, so that what it
+                  //drives can still be changed by hand or by others afterwards.
+                  cL[i]->GetRackElement()->OnExit(cL[i], gTime);
+                  RemoveFromVector(cL[i], mActiveElements);
                }
             }
          }
@@ -3317,6 +3315,21 @@ void SongCanvas::ProcessRackElementRightClickDropdown(DropdownList* list)
       }
       break;
    }
+}
+
+SongCanvasRackEnabler* SongCanvas::GetOtherPlayingEnabler(IUIControl* control, const SongCanvasNote* exiting) const
+{
+   std::lock_guard lock(mAudioStateMutex);
+   //Later clips come last, so search from the end.
+   for (auto it = mActiveElements.rbegin(); it != mActiveElements.rend(); ++it)
+   {
+      if (*it == exiting)
+         continue;
+      auto* enabler = dynamic_cast<SongCanvasRackEnabler*>((*it)->GetRackElement());
+      if (enabler != nullptr && enabler->Drives(control))
+         return enabler;
+   }
+   return nullptr;
 }
 
 bool SongCanvas::IsRackActive(SongCanvasRackElement* rackPart) const

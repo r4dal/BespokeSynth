@@ -203,6 +203,7 @@ public:
    bool mEnablerInverted{ false };
    void OnEnter(SongCanvasNote* element, double time) override;
    void OnExit(SongCanvasNote* element, double time) override;
+   bool Drives(const IUIControl* control) const; //Whether the on/off output is connected to it.
    void DrawRackGraphics() override;
    void OnPostResize() override;
    bool NoteOverlapSustain() override { return true; };
