@@ -111,6 +111,14 @@ void SongCanvas::UpdatePlaybackLoop(double playheadMeasure)
    mLoopingSection = true;
 }
 
+//The start of the section being looped, or else of the loop region.
+float SongCanvas::GetResetMeasure() const
+{
+   std::lock_guard lock(mAudioStateMutex);
+   const int section = mLoopSection ? GetSectionAt(mLocalMode ? mTime : mTime - mMeasureStart) : -1;
+   return section == -1 ? mCanvas->mLoopStart : mSections[section].bar;
+}
+
 void SongCanvas::JumpToSection(int number)
 {
    std::lock_guard lock(mAudioStateMutex);

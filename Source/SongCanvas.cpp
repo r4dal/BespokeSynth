@@ -1343,7 +1343,7 @@ void SongCanvas::ButtonClicked(ClickButton* button, double time)
             //Nothing will be playing: move right away, so nothing is heard from the old position on resume.
             std::lock_guard lock(mAudioStateMutex);
             TheTransport->CancelQueuedMeasure();
-            mTime = mMeasureStart + mCanvas->mLoopStart;
+            mTime = mMeasureStart + GetResetMeasure();
             TheTransport->SetMeasureTime(mTime);
             mLoopQueued = false;
          }
@@ -1362,7 +1362,7 @@ void SongCanvas::ButtonClicked(ClickButton* button, double time)
       else
       {
          mLocalStopped = false;
-         mTime = mCanvas->mLoopStart;
+         mTime = GetResetMeasure();
          mLocalSynced = false;
          mSyncButton->SetEnabled(true);
          if (mResetButtonAlsoStops)
@@ -1877,7 +1877,7 @@ void SongCanvas::OnTransportAdvanced(float amount)
 {
    if (mResetNextBuffer)
    {
-      TheTransport->SetQueuedMeasure(gTime, mMeasureStart + mCanvas->mLoopStart);
+      TheTransport->SetQueuedMeasure(gTime, mMeasureStart + GetResetMeasure());
       mResetNextBuffer = false;
    }
 

@@ -478,6 +478,7 @@ private:
    int GetSectionEnd(int index) const;
    void UpdatePlaybackLoop(double playheadMeasure);
    void JumpToSection(int number);
+   float GetResetMeasure() const; //Where reset goes, in measures from the start of the canvas.
    float GetMeasureX(double measure) const;
    ofRectangle GetSectionTagRect(int index) const;
    int GetSectionTagAt(float x, float y) const;
