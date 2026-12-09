@@ -1176,7 +1176,7 @@ void SongCanvas::ReloadMeasures(bool overrideAutoFit)
 }
 
 SongCanvasSectionSlider::SongCanvasSectionSlider(SongCanvas* songCanvas, int* var)
-: IntSlider(songCanvas, "section", 0, 0, 70, 15, var, 0, 0)
+: IntSlider(songCanvas, "section", 0, 0, 112, 15, var, 0, 0)
 , mSongCanvas(songCanvas)
 {
 }

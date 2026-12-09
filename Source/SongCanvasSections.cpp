@@ -31,7 +31,31 @@
 namespace
 {
    constexpr float kSectionTextSize = 10;
-   constexpr size_t kMaxSectionNameLength = 8; //Fits the slider, and a measure of the timeline at normal zoom.
+   constexpr size_t kMaxSectionNameLength = 8; //Even the widest name of this length fits the slider.
+
+   //A text entry that stops at the longest section name.
+   class SectionNameEntry : public TextEntry
+   {
+   public:
+      using TextEntry::TextEntry;
+      void OnKeyPressed(int key, bool isRepeat) override
+      {
+         //Names are lowercase, which takes less room.
+         if (key >= 'A' && key <= 'Z' && !(GetKeyModifiers() & kModifier_Command))
+            key += 'a' - 'A';
+         TextEntry::OnKeyPressed(key, isRepeat);
+
+         //Takes back what was just typed or pasted beyond the limit.
+         size_t length = strlen(GetText());
+         while (length > kMaxSectionNameLength && IKeyboardFocusListener::GetActiveKeyboardFocus() == this)
+         {
+            TextEntry::OnKeyPressed(juce::KeyPress::backspaceKey, false);
+            if (strlen(GetText()) == length)
+               break;
+            length = strlen(GetText());
+         }
+      }
+   };
 }
 
 std::string SongCanvasSectionSlider::GetDisplayValue(float val) const
@@ -44,9 +68,10 @@ void SongCanvas::CreateSectionControls()
    mSectionSlider = new SongCanvasSectionSlider(this, &mSectionNumber);
    mSectionSlider->SetShowName(false);
    mLoopSectionCheckbox = new Checkbox(this, "loop section", 0, 0, &mLoopSection);
+   mLoopSectionCheckbox->SetOverrideDisplayName("loop"); //Leaves room for the slider next to it.
    mSectionDropdown = new DropdownList(this, "section menu", -100, -100, &mSectionMenuChoice);
    mSectionDropdown->SetCableTargetable(false);
-   mSectionNameEntry = new TextEntry(this, "section name", -500, -500, 10, &mSectionName);
+   mSectionNameEntry = new SectionNameEntry(this, "section name", -500, -500, 10, &mSectionName);
    mSectionNameEntry->SetRequireEnter(true);
    mSectionNameEntry->SetCableTargetable(false);
    mSectionNameEntry->SetShowing(false);
@@ -57,7 +82,7 @@ void SongCanvas::DrawSectionControls()
 {
    const float y = GetCanvasYOffset() - 17;
    mSectionSlider->SetPosition(4, y);
-   mLoopSectionCheckbox->SetPosition(78, y);
+   mLoopSectionCheckbox->SetPosition(119, y);
    mSectionSlider->Draw();
    mLoopSectionCheckbox->Draw();
 }
@@ -68,11 +93,7 @@ std::string SongCanvas::GetSectionLabel(int number) const
    std::lock_guard lock(mAudioStateMutex);
    if (number <= 0 || number > static_cast<int>(mSections.size()))
       return mSections.empty() ? "no section" : "start";
-   //Wide letters can still be too much for the slider.
-   std::string label = ofToString(number) + " " + mSections[number - 1].name;
-   while (GetStringWidth(label) > mSectionSlider->GetRect(true).width - 4)
-      label.pop_back();
-   return label;
+   return ofToString(number) + " " + mSections[number - 1].name;
 }
 
 //The section holding a position, in measures from the start of the canvas. -1 before the first one.
