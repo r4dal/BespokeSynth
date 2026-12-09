@@ -60,11 +60,25 @@ struct SongCanvasCrossfades;
 class SongCanvasRackElement;
 class SongCanvasAudioRackElement;
 class Looper;
+class SongCanvas;
+
+//The "section" slider shows the names of the sections.
+class SongCanvasSectionSlider : public IntSlider
+{
+public:
+   SongCanvasSectionSlider(SongCanvas* songCanvas, int* var);
+   std::string GetDisplayValue(float val) const override;
+
+private:
+   SongCanvas* mSongCanvas;
+};
+
 class SongCanvas : public IAudioSource,
                    public IDrawableModule,
                    public ICanvasListener,
                    public ITextEntryListener,
                    public IFloatSliderListener,
+                   public IIntSliderListener,
                    public IButtonListener,
                    public IDropdownListener,
                    public IAudioPoller,
@@ -92,7 +106,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 19; }
+   int GetModuleSaveStateRev() const override { return 20; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -104,6 +118,8 @@ public:
    void CheckboxUpdated(Checkbox* checkbox, double time) override;
    void ButtonClicked(ClickButton* button, double time) override;
    void FloatSliderUpdated(FloatSlider* slider, float oldVal, double time) override;
+   void IntSliderUpdated(IntSlider* slider, int oldVal, double time) override;
+   std::string GetSectionLabel(int number) const; //Sections are numbered from 1.
    void TextEntryComplete(TextEntry* entry) override;
    void OnElementLoaded(FlowGridElement* element) override;
    void FeatureResize(int extraW, int extraH);
@@ -441,6 +457,59 @@ private:
    DropdownList* mClipBarDropdown{ nullptr };
    SongCanvasNote* mClipBarTarget{ nullptr };
    int mClipBarSelection{ 0 };
+
+   //Sections: named markers on the measure bar. Guarded by the audio state mutex. See SongCanvasSections.cpp.
+   struct SongCanvasSection
+   {
+      int bar; //In measures from the start of the canvas.
+      std::string name;
+   };
+   enum SectionMenuOptions
+   {
+      kAddSection,
+      kRenameSection,
+      kDeleteSection,
+   };
+   void CreateSectionControls();
+   void DrawSectionControls();
+   void DrawSections(float canvasFoot);
+   void PollSections();
+   int GetSectionAt(double measure) const;
+   int GetSectionEnd(int index) const;
+   void UpdatePlaybackLoop(double playheadMeasure);
+   void JumpToSection(int number);
+   float GetResetMeasure() const; //Where reset goes, in measures from the start of the canvas.
+   float GetMeasureX(double measure) const;
+   ofRectangle GetSectionTagRect(int index) const;
+   int GetSectionTagAt(float x, float y) const;
+   bool SectionsClicked(float x, float y, bool right);
+   void SectionMenuChosen();
+   void OpenSectionNameEntry(int index);
+   void CloseSectionNameEntry();
+   void SectionNameEntered();
+   void DragSection(float x);
+   void ReleaseSection();
+   void SaveSections(FileStreamOut& out);
+   void LoadSections(FileStreamIn& in);
+   std::vector<SongCanvasSection> mSections;
+   SongCanvasSectionSlider* mSectionSlider{ nullptr };
+   int mSectionNumber{ 0 };
+   Checkbox* mLoopSectionCheckbox{ nullptr };
+   bool mLoopSection{ false };
+   DropdownList* mSectionDropdown{ nullptr };
+   int mSectionMenuChoice{ -1 };
+   int mSectionMenuTarget{ -1 };
+   int mSectionMenuBar{ 0 };
+   TextEntry* mSectionNameEntry{ nullptr };
+   std::string mSectionName;
+   int mRenamedSection{ -1 };
+   int mDraggedSection{ -1 };
+   bool mSectionDragged{ false };
+   float mSectionPressX{ 0 };
+   //What playback loops around, in measures from the start of the canvas.
+   float mPlaybackLoopStart{ 0 };
+   float mPlaybackLoopEnd{ 0 };
+   bool mLoopingSection{ false };
 
    //Reordering layers by dragging their grip.
    int GetLayerAt(float y) const; //Closest layer to a height within the module.

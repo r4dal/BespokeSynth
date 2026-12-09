@@ -853,6 +853,7 @@ target_sources(BespokeSynth PRIVATE
     SongCanvasRackElement.h
     SongCanvasRackSampler.cpp
     SongCanvasRackSampler.h
+    SongCanvasSections.cpp
     SongCanvasMixer.cpp
     SongCanvasMixer.h
     SpaceMouseControl.cpp
