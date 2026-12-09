@@ -1798,13 +1798,11 @@ void SongCanvas::UserUpdatedCanvasTimeline(float newLoopMin, float newLoopMax)
 void SongCanvas::OnReset()
 {
    std::lock_guard lock(mAudioStateMutex);
-   //One at a time, so that the last clip driving a control switches it off.
-   while (!mActiveElements.empty())
+   for (auto el : mActiveElements)
    {
-      auto* el = mActiveElements.front();
       el->GetRackElement()->OnExit(el, gTime);
-      mActiveElements.erase(mActiveElements.begin());
    }
+   mActiveElements.clear();
    for (auto* enabler : mEnablers)
       enabler->ReleaseFade(gTime);
    ReleaseLoopOffsets(gTime);
@@ -1983,7 +1981,10 @@ void SongCanvas::OnTransportAdvanced(float amount)
                {
                   //Its layer or part was just switched off. Only exit once, so that what it
                   //drives can still be changed by hand or by others afterwards.
-                  cL[i]->GetRackElement()->OnExit(cL[i], gTime);
+                  auto* rack = cL[i]->GetRackElement();
+                  //The same part may still be playing from a clip on another layer.
+                  if (!rack->IsRackEnabled() || !rack->NoteOverlapSustain() || !CheckNoteOverlap(cL[i], mCanvasRelativeTime))
+                     rack->OnExit(cL[i], gTime);
                   RemoveFromVector(cL[i], mActiveElements);
                }
             }
@@ -3315,21 +3316,6 @@ void SongCanvas::ProcessRackElementRightClickDropdown(DropdownList* list)
       }
       break;
    }
-}
-
-SongCanvasRackEnabler* SongCanvas::GetOtherPlayingEnabler(IUIControl* control, const SongCanvasNote* exiting) const
-{
-   std::lock_guard lock(mAudioStateMutex);
-   //Later clips come last, so search from the end.
-   for (auto it = mActiveElements.rbegin(); it != mActiveElements.rend(); ++it)
-   {
-      if (*it == exiting)
-         continue;
-      auto* enabler = dynamic_cast<SongCanvasRackEnabler*>((*it)->GetRackElement());
-      if (enabler != nullptr && enabler->Drives(control))
-         return enabler;
-   }
-   return nullptr;
 }
 
 bool SongCanvas::IsRackActive(SongCanvasRackElement* rackPart) const

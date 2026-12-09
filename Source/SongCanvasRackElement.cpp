@@ -459,21 +459,9 @@ void SongCanvasRackEnabler::OnExit(SongCanvasNote* element, double time)
       IUIControl* uicontrol = dynamic_cast<IUIControl*>(cable->GetTarget());
       if (uicontrol)
       {
-         //While another playing clip drives the same control, it keeps what that clip wants.
-         auto* other = element != nullptr ? mSongCanvas->GetOtherPlayingEnabler(uicontrol, element) : nullptr;
-         uicontrol->SetValue(other != nullptr ? !other->mEnablerInverted : mEnablerInverted, time);
+         uicontrol->SetValue(mEnablerInverted, time);
       }
    }
-}
-
-bool SongCanvasRackEnabler::Drives(const IUIControl* control) const
-{
-   for (auto* cable : mEnablerCable->GetPatchCables())
-   {
-      if (dynamic_cast<IUIControl*>(cable->GetTarget()) == control)
-         return true;
-   }
-   return false;
 }
 namespace
 {
