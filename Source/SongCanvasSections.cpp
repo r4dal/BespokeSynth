@@ -108,18 +108,12 @@ int SongCanvas::GetSectionAt(double measure) const
    return found;
 }
 
-//A section lasts until the next one. The last one lasts until the last clip ends.
+//A section lasts until the next one. The last one lasts until the end of the canvas.
 int SongCanvas::GetSectionEnd(int index) const
 {
    if (index + 1 < static_cast<int>(mSections.size()))
       return mSections[index + 1].bar;
-
-   const double canvasLength = GetCanvasLengthInMeasures();
-   double lastEnd = 0;
-   for (const auto* note : mAudioNotes)
-      lastEnd = std::max(lastEnd, note->GetEnd() * canvasLength);
-   const int end = static_cast<int>(std::ceil(lastEnd - kMeasureSnapTolerance));
-   return std::max(end, mSections[index].bar + 1);
+   return std::max(static_cast<int>(GetCanvasLengthInMeasures()), mSections[index].bar + 1);
 }
 
 //What playback loops around: the section holding the playhead if "loop section" is ticked, else the loop region.
