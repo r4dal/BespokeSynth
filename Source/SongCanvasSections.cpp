@@ -68,7 +68,11 @@ std::string SongCanvas::GetSectionLabel(int number) const
    std::lock_guard lock(mAudioStateMutex);
    if (number <= 0 || number > static_cast<int>(mSections.size()))
       return mSections.empty() ? "no section" : "start";
-   return ofToString(number) + " " + mSections[number - 1].name;
+   //Wide letters can still be too much for the slider.
+   std::string label = ofToString(number) + " " + mSections[number - 1].name;
+   while (GetStringWidth(label) > mSectionSlider->GetRect(true).width - 4)
+      label.pop_back();
+   return label;
 }
 
 //The section holding a position, in measures from the start of the canvas. -1 before the first one.
@@ -304,7 +308,15 @@ void SongCanvas::SectionNameEntered()
 {
    std::lock_guard lock(mAudioStateMutex);
    if (mRenamedSection >= 0 && mRenamedSection < static_cast<int>(mSections.size()))
-      mSections[mRenamedSection].name = std::string(mSectionNameEntry->GetText()).substr(0, kMaxSectionNameLength);
+   {
+      //Lowercase letters take less room.
+      std::string name = std::string(mSectionNameEntry->GetText()).substr(0, kMaxSectionNameLength);
+      std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c)
+                     {
+                        return static_cast<char>(std::tolower(c));
+                     });
+      mSections[mRenamedSection].name = name;
+   }
    CloseSectionNameEntry();
 }
 
