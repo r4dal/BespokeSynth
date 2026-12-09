@@ -31,7 +31,7 @@
 namespace
 {
    constexpr float kSectionTextSize = 10;
-   constexpr size_t kSectionSliderNameLength = 8;
+   constexpr size_t kMaxSectionNameLength = 8; //Fits the slider, and a measure of the timeline at normal zoom.
 }
 
 std::string SongCanvasSectionSlider::GetDisplayValue(float val) const
@@ -68,7 +68,7 @@ std::string SongCanvas::GetSectionLabel(int number) const
    std::lock_guard lock(mAudioStateMutex);
    if (number <= 0 || number > static_cast<int>(mSections.size()))
       return mSections.empty() ? "no section" : "start";
-   return ofToString(number) + " " + mSections[number - 1].name.substr(0, kSectionSliderNameLength);
+   return ofToString(number) + " " + mSections[number - 1].name;
 }
 
 //The section holding a position, in measures from the start of the canvas. -1 before the first one.
@@ -296,7 +296,7 @@ void SongCanvas::SectionNameEntered()
 {
    std::lock_guard lock(mAudioStateMutex);
    if (mRenamedSection >= 0 && mRenamedSection < static_cast<int>(mSections.size()))
-      mSections[mRenamedSection].name = mSectionNameEntry->GetText();
+      mSections[mRenamedSection].name = std::string(mSectionNameEntry->GetText()).substr(0, kMaxSectionNameLength);
    CloseSectionNameEntry();
 }
 
