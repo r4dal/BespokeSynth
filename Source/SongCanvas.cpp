@@ -1967,26 +1967,25 @@ void SongCanvas::OnTransportAdvanced(float amount)
          {
             if (cL[i]->GetStart() <= mCanvasRelativeTime && cL[i]->GetEnd() > mCanvasRelativeTime)
             {
-               if (!IsCanvasElementActive(cL[i]) & seqLayers[cL[i]->mRow].enabled & cL[i]->GetRackElement()->IsRackEnabled())
+               if (seqLayers[cL[i]->mRow].enabled && cL[i]->GetRackElement()->IsRackEnabled())
                {
-                  double evTime = GetEventTime(lookAheadTime, mCanvasRelativeTime, cL[i]->GetStart());
-                  mActiveElements.push_back(cL[i]);
-                  cL[i]->GetRackElement()->OnEnter(cL[i], evTime);
-               }
-               if (seqLayers[cL[i]->mRow].enabled & cL[i]->GetRackElement()->IsRackEnabled())
-                  cL[i]->GetRackElement()->OnProcessTransport();
-               else
-               {
-                  double evTime = GetEventTime(lookAheadTime, mCanvasRelativeTime, cL[i]->GetEnd());
-                  cL[i]->GetRackElement()->OnExit(cL[i], evTime);
-
-                  for (int mAE = 0; mAE < mActiveElements.size(); ++mAE)
+                  if (!IsCanvasElementActive(cL[i]))
                   {
-                     if (mActiveElements[mAE] == cL[i])
-                     {
-                        mActiveElements.erase(mActiveElements.begin() + mAE);
-                     }
+                     double evTime = GetEventTime(lookAheadTime, mCanvasRelativeTime, cL[i]->GetStart());
+                     mActiveElements.push_back(cL[i]);
+                     cL[i]->GetRackElement()->OnEnter(cL[i], evTime);
                   }
+                  cL[i]->GetRackElement()->OnProcessTransport();
+               }
+               else if (IsCanvasElementActive(cL[i]))
+               {
+                  //Its layer or part was just switched off. Only exit once, so that what it
+                  //drives can still be changed by hand or by others afterwards.
+                  auto* rack = cL[i]->GetRackElement();
+                  //The same part may still be playing from a clip on another layer.
+                  if (!rack->IsRackEnabled() || !rack->NoteOverlapSustain() || !CheckNoteOverlap(cL[i], mCanvasRelativeTime))
+                     rack->OnExit(cL[i], gTime);
+                  RemoveFromVector(cL[i], mActiveElements);
                }
             }
          }
