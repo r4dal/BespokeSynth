@@ -257,6 +257,8 @@ void SongCanvas::CreateUIControls()
    mCanvasIntervalDropdown->SetCableTargetable(false);
 
 
+   CreateSectionControls();
+
    //Layers
    for (int i = 0; i < layerBuffer.size(); ++i)
    {
@@ -564,6 +566,7 @@ void SongCanvas::DrawModule()
    mPlayPauseButton->Draw();
    mCanvasTimeline->Draw();
    mMeasureSlider->Draw();
+   DrawSectionControls();
    mLocalModeCheckbox->Draw();
    mOnFinalMeasureDropdown->Draw();
    mCanvasIntervalDropdown->Draw();
@@ -723,6 +726,7 @@ void SongCanvas::DrawModule()
    float markerLinePos = startCanvasOffset + 1 + ofMap(mTime - timeAtCanvasStart, mCanvas->mViewStart, mCanvas->mViewEnd, 0, mCanvas->GetWidth());
    if (markerLinePos > startCanvasOffset && markerLinePos < mWidth)
       ofLine(markerLinePos, GetCanvasYOffset(), markerLinePos, canvasFoot);
+   DrawSections(canvasFoot);
    ofSetColor(ofColor::grey);
    mMainScrollbarHorizontal->Draw();
    ofPopStyle();
@@ -1067,6 +1071,11 @@ bool SongCanvas::IsCanvasElementActive(SongCanvasNote* element) const
 
 void SongCanvas::TextEntryComplete(TextEntry* entry)
 {
+   if (entry == mSectionNameEntry)
+   {
+      SectionNameEntered();
+      return;
+   }
    if (entry == mRackRenameTextBox)
    {
       auto part = mCurrentElementBeingRenamed;
@@ -1166,6 +1175,18 @@ void SongCanvas::ReloadMeasures(bool overrideAutoFit)
    mMeasureCountTextbox->UpdateDisplayString();
 }
 
+SongCanvasSectionSlider::SongCanvasSectionSlider(SongCanvas* songCanvas, int* var)
+: IntSlider(songCanvas, "section", 0, 0, 70, 15, var, 0, 0)
+, mSongCanvas(songCanvas)
+{
+}
+
+void SongCanvas::IntSliderUpdated(IntSlider* slider, int oldVal, double time)
+{
+   if (slider == mSectionSlider)
+      JumpToSection(mSectionNumber);
+}
+
 void SongCanvas::FloatSliderUpdated(FloatSlider* slider, float oldVal, double time)
 {
    if (!mLocalMode)
@@ -1194,6 +1215,11 @@ void SongCanvas::FloatSliderUpdated(FloatSlider* slider, float oldVal, double ti
 
 void SongCanvas::DropdownUpdated(DropdownList* list, int oldVal, double time)
 {
+   if (list == mSectionDropdown)
+   {
+      SectionMenuChosen();
+      return;
+   }
    if (list == mClipBarDropdown)
    {
       std::lock_guard lock(mAudioStateMutex);
@@ -1431,6 +1457,10 @@ bool SongCanvas::CanvasPressed(Canvas* canvas, float x, float y)
 
 void SongCanvas::OnClicked(float x, float y, bool right)
 {
+   //Section markers sit on the measure bar, so they get the first say.
+   if (SectionsClicked(x, y, right))
+      return;
+
    IDrawableModule::OnClicked(x, y, right);
 
    const int grabbedLayer = right ? -1 : GetGrabbableLayerAt(x, y);
@@ -1472,6 +1502,8 @@ bool SongCanvas::MouseMoved(float x, float y)
       DragFadeHandle(x, y);
    if (mCutClip != nullptr)
       mCutDragX = x;
+   if (mDraggedSection != -1)
+      DragSection(x);
 
    mHoveredLayer = GetGrabbableLayerAt(x, y);
    if (mDraggedLayer != -1)
@@ -1511,6 +1543,7 @@ void SongCanvas::MouseReleased()
    IDrawableModule::MouseReleased();
    mRackGrid->MouseReleased();
    mFadeDragClip = nullptr;
+   ReleaseSection();
    if (mCutClip != nullptr)
    {
       //Ctrl is only needed to start: letting go of it just before the mouse button must not lose the cut.
@@ -1899,15 +1932,20 @@ void SongCanvas::OnTransportAdvanced(float amount)
 
    if (!mLocalMode) //Global Time ops
    {
+      //While a jump back is queued, the loop stays the one it was queued for.
+      if (!mLoopQueued)
+         UpdatePlaybackLoop(mTime - mMeasureStart);
+      const float loopStart = mPlaybackLoopStart;
+      const float loopEnd = mPlaybackLoopEnd;
 
       bool timelineLoopActive = true;
-      if (mCanvas->mLoopEnd == mCanvas->GetLength() && mCanvas->mLoopStart == 0)
+      if (!mLoopingSection && loopEnd == mCanvas->GetLength() && loopStart == 0)
          timelineLoopActive = false;
 
       bool tryQueueLoop = false;
       bool tryStop = false;
       //The loop region only applies while the playhead is before its end. Placed after it, playback carries on.
-      const double loopEndTime = mMeasureStart + mCanvas->mLoopEnd;
+      const double loopEndTime = mMeasureStart + loopEnd;
       if (timelineLoopActive && mTime < loopEndTime)
       {
          if (extendedLookaheadTime > loopEndTime)
@@ -1932,7 +1970,7 @@ void SongCanvas::OnTransportAdvanced(float amount)
       }
       if (tryQueueLoop && !mLoopQueued)
       {
-         TheTransport->SetQueuedMeasure(gTime, mMeasureStart + mCanvas->mLoopStart);
+         TheTransport->SetQueuedMeasure(gTime, mMeasureStart + loopStart);
          mLoopQueued = true;
          if (tryStop && !TheSynth->IsAudioPaused())
             TheSynth->SetAudioPaused(true);
@@ -1940,27 +1978,30 @@ void SongCanvas::OnTransportAdvanced(float amount)
       //The loop region is relative to the start of the canvas.
       const double playheadMeasure = mTime - mMeasureStart;
       double lookAheadMeasure = lookAheadTime - mMeasureStart;
-      const double loopLength = mCanvas->mLoopEnd - mCanvas->mLoopStart;
+      const double loopLength = loopEnd - loopStart;
       const bool looping = timelineLoopActive || mOnEndMeasure == EnumOnEndMeasure::enumOEMLoop;
       //Only look ahead around the loop when the playhead is about to reach its end.
       //Anywhere else, including outside the loop, clips follow where the playhead really is.
-      if (looping && loopLength > 0 && playheadMeasure < mCanvas->mLoopEnd && lookAheadMeasure >= mCanvas->mLoopEnd)
-         lookAheadMeasure = mCanvas->mLoopStart + fmod(lookAheadMeasure - mCanvas->mLoopStart, loopLength);
+      if (looping && loopLength > 0 && playheadMeasure < loopEnd && lookAheadMeasure >= loopEnd)
+         lookAheadMeasure = loopStart + fmod(lookAheadMeasure - loopStart, loopLength);
       lookAheadTime = lookAheadMeasure + mMeasureStart;
       mCanvasRelativeTime = lookAheadMeasure / mMeasureCount;
    }
    else //Local time Ops
    {
-      const double loopStart = mCanvas->mLoopStart;
-      const double loopEnd = mCanvas->mLoopEnd;
+      //Where the playhead was, as it may just have moved past the end of its section.
+      UpdatePlaybackLoop(previousTime);
+      const double loopStart = mPlaybackLoopStart;
+      const double loopEnd = mPlaybackLoopEnd;
       const double loopLength = loopEnd - loopStart;
       const double canvasEnd = mCanvas->GetLength();
 
-      if (mOnEndMeasure == enumOEMLoop && loopLength > 0)
+      if ((mOnEndMeasure == enumOEMLoop || mLoopingSection) && loopLength > 0)
       {
          if (followsTransport)
          {
-            mTime = loopStart + std::fmod(mTime - loopStart, loopLength);
+            //The transport may be before the start of a section.
+            mTime = loopStart + std::fmod(std::fmod(mTime - loopStart, loopLength) + loopLength, loopLength);
          }
          else if (previousTime < loopEnd && mTime >= loopEnd) //Playback reached the end of the loop.
          {
@@ -2955,6 +2996,8 @@ void SongCanvas::SaveState(FileStreamOut& out)
    out << mHeight;
    out << mUserPreferredWidth;
    out << mUserPreferredHeight;
+
+   SaveSections(out);
 }
 void SongCanvas::LoadState(FileStreamIn& in, int rev)
 {
@@ -3125,6 +3168,9 @@ void SongCanvas::LoadState(FileStreamIn& in, int rev)
       in >> mUserPreferredWidth;
       in >> mUserPreferredHeight;
    }
+
+   if (rev >= 20)
+      LoadSections(in);
 
    UserUpdatedCanvasTimeline(mCanvas->mLoopStart, mCanvas->mLoopEnd);
    SortMixers();
@@ -3383,8 +3429,8 @@ bool SongCanvas::GetPlayheadMeasures(int sampleOffset, double& measures) const
       return false;
 
    measures = mTime + offsetMs / TheTransport->MsPerBar();
-   const double loopLength = mCanvas->mLoopEnd - mCanvas->mLoopStart;
-   if (mOnEndMeasure == enumOEMLoop && loopLength > 0 && mTime < mCanvas->mLoopEnd && measures >= mCanvas->mLoopEnd)
+   const double loopLength = mPlaybackLoopEnd - mPlaybackLoopStart;
+   if ((mOnEndMeasure == enumOEMLoop || mLoopingSection) && loopLength > 0 && mTime < mPlaybackLoopEnd && measures >= mPlaybackLoopEnd)
       measures -= loopLength;
    return true;
 }
@@ -3535,6 +3581,8 @@ void SongCanvas::Poll()
          enabler->ApplyPendingFadeRestore(gTime);
       }
    }
+
+   PollSections();
 
    std::lock_guard lock(mAudioStateMutex);
 
