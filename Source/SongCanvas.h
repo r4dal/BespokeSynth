@@ -277,11 +277,7 @@ private:
       int baseColor;
       bool enabled;
       std::string layerName;
-      bool soloed{ false };
-      bool enabledBeforeSolo{ true };
    };
-   void ToggleLayerSolo(int index);
-   void RestoreLayersAfterSolo();
    void UpdateEndMode();
 
    //IDrawableModule

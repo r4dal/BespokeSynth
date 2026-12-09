@@ -983,8 +983,6 @@ void SongCanvas::DeleteLayer(int index)
 {
    ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
    std::lock_guard lock(mAudioStateMutex);
-   if (seqLayers[index].soloed)
-      RestoreLayersAfterSolo();
    int lIdx = seqLayers.size() - 1;
    MoveLayerTo(index, lIdx);
 
@@ -1393,57 +1391,8 @@ void SongCanvas::ButtonClicked(ClickButton* button, double time)
       e->ButtonClicked(button, time);
    }
 }
-//Alt-clicking a layer's checkbox plays it alone, and doing it again puts the layers back as they were.
-void SongCanvas::ToggleLayerSolo(int index)
-{
-   std::lock_guard lock(mAudioStateMutex);
-   //The click has already flipped the checkbox.
-   seqLayers[index].enabled = !seqLayers[index].enabled;
-   if (seqLayers[index].soloed)
-   {
-      RestoreLayersAfterSolo();
-      return;
-   }
-
-   bool alreadySoloing = false;
-   for (const auto& layer : seqLayers)
-      alreadySoloing = alreadySoloing || layer.soloed;
-   for (int i = 0; i < static_cast<int>(seqLayers.size()); ++i)
-   {
-      if (!alreadySoloing)
-         seqLayers[i].enabledBeforeSolo = seqLayers[i].enabled;
-      seqLayers[i].soloed = i == index;
-      seqLayers[i].enabled = i == index;
-   }
-}
-
-void SongCanvas::RestoreLayersAfterSolo()
-{
-   for (auto& layer : seqLayers)
-   {
-      layer.enabled = layer.enabledBeforeSolo;
-      layer.soloed = false;
-   }
-}
-
 void SongCanvas::CheckboxUpdated(Checkbox* checkbox, double time)
 {
-   for (int i = 0; i < static_cast<int>(seqLayers.size()); ++i)
-   {
-      if (checkbox != mLayerEnableCheckbox[i])
-         continue;
-      if (GetKeyModifiers() == kModifier_Alt)
-      {
-         ToggleLayerSolo(i);
-      }
-      else
-      {
-         //Changing layers by hand keeps them that way.
-         for (auto& layer : seqLayers)
-            layer.soloed = false;
-      }
-      return;
-   }
    if (checkbox == mLocalModeCheckbox)
    {
       UpdateEndMode();
@@ -2952,8 +2901,6 @@ void SongCanvas::SaveState(FileStreamOut& out)
    {
       out << seqLayers[i].enabled;
       out << seqLayers[i].layerName;
-      out << seqLayers[i].soloed;
-      out << seqLayers[i].enabledBeforeSolo;
    }
 
    //Removed mixers can linger until the audio thread disposes of them. They no longer have cables to save.
@@ -3034,14 +2981,7 @@ void SongCanvas::LoadState(FileStreamIn& in, int rev)
       in >> lD1;
       in >> lD2;
 
-      SongCanvasLayer layer{ 0, lD1, lD2 };
-      if (rev >= 19)
-      {
-         in >> layer.soloed;
-         in >> layer.enabledBeforeSolo;
-      }
-
-      AddNewLayer(i, layer);
+      AddNewLayer(i, SongCanvasLayer{ 0, lD1, lD2 });
    }
 
    //If we have any mixers to load, do so now. So they'll be there if the racks need them
