@@ -52,6 +52,7 @@ CanvasElement* SongCanvasNote::CreateDuplicate() const
    element->mLength = mLength;
    element->mFactoryArgs = mFactoryArgs;
    element->mLoopStartBar = mLoopStartBar;
+   element->mMuted = mMuted;
    element->mFadeIn = mFadeIn;
    element->mFadeOut = mFadeOut;
    element->mFadeInPoint = mFadeInPoint;
@@ -81,7 +82,7 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
          mVisibleEnd = ofClamp((rect.x + rect.width - fullRect.x) / fullRect.width, 0, 1);
       }
       float addedTextYOffset = 0;
-      bool isActive = mSongCanvas->IsEnabled() && mSongCanvas->IsLayerActive(mRow);
+      bool isActive = mSongCanvas->IsEnabled() && mSongCanvas->IsLayerActive(mRow) && !mMuted;
       bool isPlaying = isActive && mSongCanvas->IsCanvasElementActive(this);
       bool isHovered = mCanvas->GetElementHovered() == this;
       float colourMul = 1;
@@ -115,7 +116,13 @@ void SongCanvasNote::DrawContents(bool clamp, bool wrapped, ofVec2f offset)
       //Draw unique rack based graphics for the canvas element
       mRackPart->DrawCanvasNoteGraphics(this, rect);
 
-      if (mDarkText)
+      if (mMuted)
+      {
+         ofSetColor(65, 65, 65, 190);
+         ofRect(rect, 2);
+      }
+
+      if (mDarkText && !mMuted)
          ofSetColor(ofColor(25, 25, 25));
       else if (isActive)
          ofSetColor(ofColor::white);
@@ -306,6 +313,7 @@ void SongCanvasNote::SaveState(FileStreamOut& out)
    out << mFadeOutPoint;
    out << mFadeOutShape;
    out << mLoopStartBar;
+   out << mMuted;
 }
 
 void SongCanvasNote::LoadState(FileStreamIn& in)
@@ -322,6 +330,8 @@ void SongCanvasNote::LoadState(FileStreamIn& in)
    }
    if (mSongCanvas->GetLoadingRev() >= 18)
       in >> mLoopStartBar;
+   if (mSongCanvas->GetLoadingRev() >= 19)
+      in >> mMuted;
 }
 
 void SongCanvasNote::SaveBaseState(FileStreamOut& out)

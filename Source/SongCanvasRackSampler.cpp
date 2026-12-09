@@ -373,7 +373,7 @@ void SongCanvasRackSampler::ProcessClips(double time, int bufferSize)
       {
          if (numClips == kMaxClipsPerBuffer)
             break;
-         if (note->GetRackElement() != this || !mSongCanvas->IsLayerActive(note->mRow))
+         if (note->GetRackElement() != this || note->mMuted || !mSongCanvas->IsLayerActive(note->mRow))
             continue;
          const double start = note->GetStart() * canvasMeasures;
          const double end = note->GetEnd() * canvasMeasures;
@@ -1254,6 +1254,7 @@ void SongCanvasNoteSampler::SaveState(FileStreamOut& out)
    out << mFadeOutPoint;
    out << mCrossPoint;
    out << mCrossShape;
+   out << mMuted;
 }
 void SongCanvasNoteSampler::LoadState(FileStreamIn& in)
 {
@@ -1290,6 +1291,8 @@ void SongCanvasNoteSampler::LoadState(FileStreamIn& in)
       in >> mCrossPoint;
       in >> mCrossShape;
    }
+   if (GetSongCanvas()->GetLoadingRev() >= 19)
+      in >> mMuted;
 }
 double SongCanvasNoteSampler::CrossfadeCurve(double progress, double point, double shape)
 {
@@ -1334,6 +1337,7 @@ CanvasElement* SongCanvasNoteSampler::CreateDuplicate() const
    element->mFadeOutShape = mFadeOutShape;
    element->mCrossPoint = mCrossPoint;
    element->mCrossShape = mCrossShape;
+   element->mMuted = mMuted;
    element->mFactoryArgs = mFactoryArgs; //Saved to recreate the same type of clip on load.
    element->SetupBase(GetRackElement());
    return element;

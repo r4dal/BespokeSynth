@@ -198,8 +198,6 @@ void SongCanvas::CreateUIControls()
    mLayerDropdownOptions->SetCableTargetable(false);
 
    mClipPitchDropdown = new DropdownList(this, "clip pitch", -100, -100, &mClipPitchSelection);
-   for (int semitones = 12; semitones >= -12; --semitones)
-      mClipPitchDropdown->AddLabel("pitch " + std::string(semitones > 0 ? "+" : "") + ofToString(semitones), 48 + semitones);
    mClipPitchDropdown->SetCableTargetable(false);
 
    mClipBarDropdown = new DropdownList(this, "clip loop bar", -100, -100, &mClipBarSelection);
@@ -985,6 +983,8 @@ void SongCanvas::DeleteLayer(int index)
 {
    ScopedMutex audioMutex(TheSynth->GetAudioMutex(), "SongCanvas rack");
    std::lock_guard lock(mAudioStateMutex);
+   if (seqLayers[index].soloed)
+      RestoreLayersAfterSolo();
    int lIdx = seqLayers.size() - 1;
    MoveLayerTo(index, lIdx);
 
@@ -1199,7 +1199,11 @@ void SongCanvas::DropdownUpdated(DropdownList* list, int oldVal, double time)
    if (list == mClipBarDropdown)
    {
       std::lock_guard lock(mAudioStateMutex);
-      if (mClipBarTarget != nullptr)
+      if (mClipBarSelection == kMuteOption)
+      {
+         ToggleClipMute(mClipBarTarget);
+      }
+      else if (mClipBarTarget != nullptr)
       {
          std::vector<Looper*> loopers;
          for (auto* note : GetClipBarClips(mClipBarTarget))
@@ -1216,6 +1220,11 @@ void SongCanvas::DropdownUpdated(DropdownList* list, int oldVal, double time)
       auto* clip = dynamic_cast<SongCanvasNoteSampler*>(mClipPitchTarget);
       if (clip == nullptr)
          return;
+      if (mClipPitchSelection == kMuteOption)
+      {
+         ToggleClipMute(clip);
+         return;
+      }
       if (auto* sampler = dynamic_cast<SongCanvasRackSampler*>(clip->GetRackElement()))
          sampler->SetClipPitch(clip, mClipPitchSelection);
       return;
@@ -1384,8 +1393,57 @@ void SongCanvas::ButtonClicked(ClickButton* button, double time)
       e->ButtonClicked(button, time);
    }
 }
+//Alt-clicking a layer's checkbox plays it alone, and doing it again puts the layers back as they were.
+void SongCanvas::ToggleLayerSolo(int index)
+{
+   std::lock_guard lock(mAudioStateMutex);
+   //The click has already flipped the checkbox.
+   seqLayers[index].enabled = !seqLayers[index].enabled;
+   if (seqLayers[index].soloed)
+   {
+      RestoreLayersAfterSolo();
+      return;
+   }
+
+   bool alreadySoloing = false;
+   for (const auto& layer : seqLayers)
+      alreadySoloing = alreadySoloing || layer.soloed;
+   for (int i = 0; i < static_cast<int>(seqLayers.size()); ++i)
+   {
+      if (!alreadySoloing)
+         seqLayers[i].enabledBeforeSolo = seqLayers[i].enabled;
+      seqLayers[i].soloed = i == index;
+      seqLayers[i].enabled = i == index;
+   }
+}
+
+void SongCanvas::RestoreLayersAfterSolo()
+{
+   for (auto& layer : seqLayers)
+   {
+      layer.enabled = layer.enabledBeforeSolo;
+      layer.soloed = false;
+   }
+}
+
 void SongCanvas::CheckboxUpdated(Checkbox* checkbox, double time)
 {
+   for (int i = 0; i < static_cast<int>(seqLayers.size()); ++i)
+   {
+      if (checkbox != mLayerEnableCheckbox[i])
+         continue;
+      if (GetKeyModifiers() == kModifier_Alt)
+      {
+         ToggleLayerSolo(i);
+      }
+      else
+      {
+         //Changing layers by hand keeps them that way.
+         for (auto& layer : seqLayers)
+            layer.soloed = false;
+      }
+      return;
+   }
    if (checkbox == mLocalModeCheckbox)
    {
       UpdateEndMode();
@@ -1691,11 +1749,13 @@ bool SongCanvas::CanvasElementRightClicked(CanvasElement* element, float x, floa
          mixed = mixed || (current != -1 && current != selected->mLoopStartBar);
          current = selected->mLoopStartBar;
       }
-      if (numBars == 0)
+      if (note == nullptr)
          return false;
 
       mClipBarDropdown->Clear();
-      mClipBarDropdown->AddLabel("loop: free", 0);
+      AddMuteOption(mClipBarDropdown, note);
+      if (numBars > 0)
+         mClipBarDropdown->AddLabel("loop: free", 0);
       for (int bar = 1; bar <= numBars; ++bar)
          mClipBarDropdown->AddLabel("loop starts at bar " + ofToString(bar), bar);
       mClipBarTarget = note;
@@ -1707,6 +1767,10 @@ bool SongCanvas::CanvasElementRightClicked(CanvasElement* element, float x, floa
       return true;
    }
 
+   mClipPitchDropdown->Clear();
+   AddMuteOption(mClipPitchDropdown, clip);
+   for (int semitones = 12; semitones >= -12; --semitones)
+      mClipPitchDropdown->AddLabel("pitch " + std::string(semitones > 0 ? "+" : "") + ofToString(semitones), 48 + semitones);
    mClipPitchTarget = clip;
    mClipPitchSelection = clip->mPitch;
    auto p = mCanvas->GetPosition(true);
@@ -1716,7 +1780,26 @@ bool SongCanvas::CanvasElementRightClicked(CanvasElement* element, float x, floa
    return true;
 }
 
-//The clips that a choice of loop bar on this one applies to.
+//Offers to unmute when all the clips it applies to are muted.
+void SongCanvas::AddMuteOption(DropdownList* list, SongCanvasNote* clicked) const
+{
+   bool allMuted = true;
+   for (auto* clip : GetClipBarClips(clicked))
+      allMuted = allMuted && clip->mMuted;
+   list->AddLabel(allMuted ? "unmute" : "mute", kMuteOption);
+}
+
+void SongCanvas::ToggleClipMute(SongCanvasNote* clicked)
+{
+   std::lock_guard lock(mAudioStateMutex);
+   const auto clips = GetClipBarClips(clicked);
+   bool allMuted = true;
+   for (auto* clip : clips)
+      allMuted = allMuted && clip->mMuted;
+   for (auto* clip : clips)
+      clip->mMuted = !allMuted;
+}
+
 std::vector<SongCanvasNote*> SongCanvas::GetClipBarClips(SongCanvasNote* clicked) const
 {
    if (clicked == nullptr)
@@ -1967,7 +2050,7 @@ void SongCanvas::OnTransportAdvanced(float amount)
          {
             if (cL[i]->GetStart() <= mCanvasRelativeTime && cL[i]->GetEnd() > mCanvasRelativeTime)
             {
-               if (seqLayers[cL[i]->mRow].enabled && cL[i]->GetRackElement()->IsRackEnabled())
+               if (seqLayers[cL[i]->mRow].enabled && !cL[i]->mMuted && cL[i]->GetRackElement()->IsRackEnabled())
                {
                   if (!IsCanvasElementActive(cL[i]))
                   {
@@ -1979,7 +2062,7 @@ void SongCanvas::OnTransportAdvanced(float amount)
                }
                else if (IsCanvasElementActive(cL[i]))
                {
-                  //Its layer or part was just switched off. Only exit once, so that what it
+                  //Its clip, layer or part was just switched off. Only exit once, so that what it
                   //drives can still be changed by hand or by others afterwards.
                   auto* rack = cL[i]->GetRackElement();
                   //The same part may still be playing from a clip on another layer.
@@ -2221,13 +2304,15 @@ void SongCanvas::GetCrossfades(const SongCanvasNoteSampler* clip, SongCanvasCros
    cross = SongCanvasCrossfades();
    cross.mInPoint = clip->mCrossPoint;
    cross.mInShape = clip->mCrossShape;
+   if (clip->mMuted)
+      return;
    const double start = clip->GetStart();
    const double end = clip->GetEnd();
    const double kTolerance = .00001; //Clips that only touch don't overlap.
    for (auto* note : mAudioNotes)
    {
       auto* other = dynamic_cast<SongCanvasNoteSampler*>(note);
-      if (other == nullptr || other == clip || other->mRow != clip->mRow)
+      if (other == nullptr || other == clip || other->mMuted || other->mRow != clip->mRow)
          continue;
       auto* rack = dynamic_cast<SongCanvasRackSampler*>(note->GetRackElement());
       if (rack == nullptr || !rack->CanBeHeard())
@@ -2757,7 +2842,7 @@ bool SongCanvas::CheckNoteOverlap(SongCanvasNote* note, double relativeCanvasTim
 
    for (auto* n : mAudioNotes)
    {
-      if (n == note || n->GetRackElement() != rack || !IsLayerActive(n->mRow))
+      if (n == note || n->GetRackElement() != rack || n->mMuted || !IsLayerActive(n->mRow))
          continue;
 
       if (relativeCanvasTime >= n->GetStart() && relativeCanvasTime <= n->GetEnd())
@@ -2867,6 +2952,8 @@ void SongCanvas::SaveState(FileStreamOut& out)
    {
       out << seqLayers[i].enabled;
       out << seqLayers[i].layerName;
+      out << seqLayers[i].soloed;
+      out << seqLayers[i].enabledBeforeSolo;
    }
 
    //Removed mixers can linger until the audio thread disposes of them. They no longer have cables to save.
@@ -2947,7 +3034,14 @@ void SongCanvas::LoadState(FileStreamIn& in, int rev)
       in >> lD1;
       in >> lD2;
 
-      AddNewLayer(i, SongCanvasLayer{ 0, lD1, lD2 });
+      SongCanvasLayer layer{ 0, lD1, lD2 };
+      if (rev >= 19)
+      {
+         in >> layer.soloed;
+         in >> layer.enabledBeforeSolo;
+      }
+
+      AddNewLayer(i, layer);
    }
 
    //If we have any mixers to load, do so now. So they'll be there if the racks need them
