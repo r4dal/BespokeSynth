@@ -38,6 +38,7 @@ public:
    ofColor mCurrentColor;
    ofColor mCurrentColorGrad;
    bool mDarkText{ false }; //For clips too light to carry white text.
+   bool mMuted{ false }; //A muted clip stays on the canvas without playing.
    int mLoopStartBar{ 0 }; //The bar that loopers start on in this enabler clip, counted from 1. 0 leaves them alone.
 
    //Fades at both ends of the clip, for clips that fade a sound or a value. Their length is in seconds for sampler

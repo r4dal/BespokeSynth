@@ -92,7 +92,7 @@ public:
    void SaveState(FileStreamOut& out) override;
    void LoadState(FileStreamIn& in, int rev) override;
    SongCanvasNote* ConvertLegacyElement(SongCanvasNote* element) const;
-   int GetModuleSaveStateRev() const override { return 18; }
+   int GetModuleSaveStateRev() const override { return 19; }
 
    //Input
    bool MouseMoved(float x, float y) override;
@@ -431,7 +431,11 @@ private:
    void SetLooperOffset(Looper* looper, float offset, double time);
    float GetLooperOffset(Looper* looper) const;
    void GetClipLoopers(SongCanvasNote* clip, std::vector<Looper*>& loopers) const;
+   //The clips that a choice in the menu of this one applies to.
    std::vector<SongCanvasNote*> GetClipBarClips(SongCanvasNote* clicked) const;
+   void AddMuteOption(DropdownList* list, SongCanvasNote* clicked) const;
+   void ToggleClipMute(SongCanvasNote* clicked);
+   static constexpr int kMuteOption = 1000; //In the clip menus, apart from the pitches and bars.
    std::vector<ShiftedLooper> mShiftedLoopers;
    std::vector<Looper*> mLooperScratch; //Audio thread only.
    DropdownList* mClipBarDropdown{ nullptr };
