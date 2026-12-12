@@ -84,12 +84,27 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p sdk-downloads
+          # unzip exits with 1 for warnings, such as odd characters in a file name, when the zip itself is fine.
+          zip_ok() {
+            [ -f "$1" ] || return 1
+            local rc=0
+            unzip -tq "$1" > /dev/null 2>&1 || rc=$?
+            [ "$rc" -le 1 ]
+          }
           fetch() {
             local url="$1" zip="sdk-downloads/$2"
             for attempt in 1 2 3; do
-              unzip -tq "$zip" > /dev/null 2>&1 && return 0
+              zip_ok "$zip" && return 0
               rm -f "$zip"
-              curl -fL --connect-timeout 30 --max-time 300 "$url" -o "$zip" && unzip -tq "$zip" > /dev/null 2>&1 && return 0
+              local curl_rc=0 unzip_rc=0
+              curl -fL --connect-timeout 30 --max-time 300 "$url" -o "$zip" || curl_rc=$?
+              if [ -f "$zip" ]; then
+                unzip -tq "$zip" || unzip_rc=$?
+                echo "$2: curl exit code $curl_rc, unzip exit code $unzip_rc, $(wc -c < "$zip") bytes"
+              else
+                echo "$2: curl exit code $curl_rc, nothing downloaded"
+              fi
+              zip_ok "$zip" && return 0
               echo "::warning::Could not download $2 (attempt $attempt of 3)."
               rm -f "$zip"
               sleep 15
@@ -105,7 +120,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          unzip -q sdk-downloads/asiosdk.zip -d asiosdk_extracted
+          unzip -q sdk-downloads/asiosdk.zip -d asiosdk_extracted || [ $? -eq 1 ]
           ASIO_H=$(find asiosdk_extracted -name 'asio.h' | head -1)
           ASIO_SDK_PATH=$(dirname "$ASIO_H")
           while [ ! -d "$ASIO_SDK_PATH/common" ] && [ "$ASIO_SDK_PATH" != "." ]; do
@@ -118,7 +133,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          unzip -q sdk-downloads/vst2sdk.zip -d vst2sdk_extracted
+          unzip -q sdk-downloads/vst2sdk.zip -d vst2sdk_extracted || [ $? -eq 1 ]
           AEFFECT_H=$(find vst2sdk_extracted -name 'aeffect.h' | head -1)
           VST2_SDK_PATH=$(dirname "$AEFFECT_H")
           while [ ! -d "$VST2_SDK_PATH/pluginterfaces" ] && [ "$VST2_SDK_PATH" != "." ]; do
