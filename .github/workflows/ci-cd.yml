@@ -84,12 +84,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p sdk-downloads
+          source .github/scripts/ziptool.sh
+          echo "Zip tool: $ZIP_TOOL"
           fetch() {
             local url="$1" zip="sdk-downloads/$2"
             for attempt in 1 2 3; do
-              unzip -tq "$zip" > /dev/null 2>&1 && return 0
+              zip_test "$zip" && return 0
               rm -f "$zip"
-              curl -fL --connect-timeout 30 --max-time 300 "$url" -o "$zip" && unzip -tq "$zip" > /dev/null 2>&1 && return 0
+              curl -fL --connect-timeout 30 --max-time 300 "$url" -o "$zip" || echo "curl exit code $?"
+              zip_test "$zip" && return 0
               echo "::warning::Could not download $2 (attempt $attempt of 3)."
               rm -f "$zip"
               sleep 15
@@ -105,7 +108,8 @@ jobs:
         shell: bash
         run: |
           set -e
-          unzip -q sdk-downloads/asiosdk.zip -d asiosdk_extracted
+          source .github/scripts/ziptool.sh
+          zip_extract sdk-downloads/asiosdk.zip asiosdk_extracted
           ASIO_H=$(find asiosdk_extracted -name 'asio.h' | head -1)
           ASIO_SDK_PATH=$(dirname "$ASIO_H")
           while [ ! -d "$ASIO_SDK_PATH/common" ] && [ "$ASIO_SDK_PATH" != "." ]; do
@@ -118,7 +122,8 @@ jobs:
         shell: bash
         run: |
           set -e
-          unzip -q sdk-downloads/vst2sdk.zip -d vst2sdk_extracted
+          source .github/scripts/ziptool.sh
+          zip_extract sdk-downloads/vst2sdk.zip vst2sdk_extracted
           AEFFECT_H=$(find vst2sdk_extracted -name 'aeffect.h' | head -1)
           VST2_SDK_PATH=$(dirname "$AEFFECT_H")
           while [ ! -d "$VST2_SDK_PATH/pluginterfaces" ] && [ "$VST2_SDK_PATH" != "." ]; do
