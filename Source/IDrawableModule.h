@@ -150,11 +150,7 @@ public:
       mHeight = height;
    }
    bool IsHoveringOverResizeHandle() const { return mHoveringOverResizeHandle; }
-   void SetTypeName(std::string type, ModuleCategory category)
-   {
-      mTypeName = type;
-      mModuleCategory = category;
-   }
+   void SetTypeName(std::string type, ModuleCategory category);
    void SetTarget(IClickable* target);
    void SetUpPatchCables(std::string targets);
    void AddPatchCableSource(PatchCableSource* source);
@@ -276,6 +272,7 @@ private:
    std::vector<FloatSlider*> mFloatSliders;
    std::vector<UIGrid*> mUIGrids;
    std::string mTypeName;
+   bool mIsMutablePort{ false };
    static const int sResizeCornerSize = 8;
    ModuleContainer* mOwningContainer{ nullptr };
 
